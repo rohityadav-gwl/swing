@@ -1,36 +1,100 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SMA Swing
 
-## Getting Started
+A swing-trading workspace for NSE stocks: dashboard, scanner, backtester and trade journal. It is built to hold several strategies; the first one is a bounce off a rising 50-day SMA.
 
-First, run the development server:
+## Pages
+- **Dashboard (`/`):**
+  - **Market:** NIFTY regime (vs its 50/200 SMA, with a sparkline), NIFTY 50 and Bank quotes, and breadth for the selected index.
+  - **Portfolio KPIs:** open trades, capital deployed, unrealized, today's and realized P&L, and alerts.
+  - **Running trades:** live price (refreshed every 30 minutes, or on demand with ↻), P&L, R-multiple, a stop-loss → target progress bar, and **SL hit / Target hit** alerts detected from daily candles. **Close** opens a form pre-filled with the hit price; **edit** lets you trail the SL (move it to entry, or 3% below the live price).
+  - **Closed trades:** reopen or delete, plus a realized-P&L curve.
+  - **Signals:** NIFTY 50 by default, with one-click NIFTY 50/100/200/500 chips, more indices and sectors, a window (Today / 3 days / 1 week / 2 weeks), and a rule preset. **Take trade** opens an order form pre-filled with entry, SL, target, and quantity from ₹1L capital, with live risk/reward.
+- **Scanner (`/scanner`):** the full scan with every setting, a list of setups filtered out (and why), and **Take** buttons.
+- **Backtest (`/backtest`):** includes a **vs NIFTY 50 buy & hold** panel. The same capital goes into the index on day one. It compares total return, CAGR, max drawdown, return ÷ drawdown and capital utilization, shows both return curves on one chart, and adds NIFTY and difference columns to the year-by-year table. Saved runs keep the comparison. Also: period presets (1M, 3M, 6M, YTD, 1Y, 3Y, 5Y, since 2017, or custom dates) and rule presets (Your rules / Research best / Strict / No filters).
+- **History (`/history`):** saved backtests.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Trades live in the `positions` table (a paper or real journal; the app never places orders with a broker).
+
+## Architecture
+
+```
+src/strategies/      Strategy plugins: WHERE to enter, plus stop and target (pure functions)
+  types.ts           Strategy interface
+  sma-bounce.ts      Rising SMA support bounce
+  breakout-52w.ts    52-week high breakout on volume
+  candidates/        Researched but not registered (see its README)
+  index.ts           Registry: add new strategies here
+src/engine/          Shared by every strategy
+  types.ts           Signal, ParamDef, Evaluation, Overlay
+  execution.ts       Exits, gaps, charges, market filter, cooldown, portfolio cap, stats
+  params.ts          ParamDef → defaults + zod validation
+  indicators.ts      sma (add EMA/RSI/ATR… here)
+src/lib/runner.ts    Loads data and runs strategy → market filter → candidates → portfolio (used by scan, backtest, chart)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+**Adding a strategy:** create `src/strategies/my-strategy.ts`, export an object that implements `Strategy` (`id`, `name`, `describe`, `params`, `warmupBars`, `evaluate`), and add it to `STRATEGIES` in `src/strategies/index.ts`. The strategy dropdown, parameter forms, validation, scanner, backtest, chart overlays and saved history all pick it up automatically. The contract test in `src/strategies/registry.test.ts` checks every registered strategy.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Strategies in the app
+| Strategy | Rules (defaults) | Researched result at 1:2 |
+|---|---|---|
+| Rising SMA support bounce | Rising SMA50, low touches it, green close above. SL 1 ATR below the low | ~40–41% win, +0.16 to +0.19R per trade |
+| 52-week high breakout | Close above the prior 252-day high, volume ≥ 1.5× its 50-day average, green candle. SL 1 ATR below the low | ~41–44% win, +0.21 to +0.30R per trade |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+No tested strategy reaches a 50% win rate at 1:2. See [docs/research-strategies.md](docs/research-strategies.md) and [docs/research-winrate.md](docs/research-winrate.md).
 
-## Learn More
+## Protection against sideways markets
+See [docs/research-protection.md](docs/research-protection.md). In short: re-entries after losses are not worse trades, so they are not blocked by default. The most consistent protection is a **market filter**: only take signals when NIFTY 50 is above its 50-day SMA. It is on by default. An optional rule that a stock must be above its own 200-day SMA is off by default, because it cut profit in backtests. Cooldown, fresh-pullback reset, SMA-slope and chop filters, and a max-open-positions cap are available as options.
 
-To learn more about Next.js, take a look at the following resources:
+## Strategy: Rising SMA support bounce
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Rule | Default |
+|---|---|
+| The 50-day SMA of daily closes is **rising** | SMA today > SMA yesterday **and** > SMA 5 bars ago |
+| The candle **takes support** at the SMA | Low is within +1% above the SMA, or dips at most 2% below it |
+| The candle closes **green**, above the SMA | close > open and close > SMA |
+| *(Optional, off)* The stock is above its **200-day SMA** | Set `stockSma = 200` to ignore stocks closing below their 200-SMA (engine filter, applies to every strategy) |
+| The **market** is healthy | NIFTY 50 above its 50-day SMA (engine filter `marketSma`) |
+| **Entry** | Close of that candle |
+| **Stop loss** | 1 × ATR(14) below that candle's low (research: beat 1% below the low; see [docs/research-stops.md](docs/research-stops.md)) |
+| **Target** | 1:2 risk-reward (entry + 2 × (entry − SL)) |
+| **Position size** | The same ₹ capital in every trade (default ₹1,00,000); qty = floor(capital / entry) |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+All of these values can be changed in the UI.
 
-## Deploy on Vercel
+### How the backtest fills trades
+- Entry is at the signal candle's close. Exits are checked from the next day onward.
+- A day that opens below the SL or above the target exits at that day's **open** (gaps are not filled at your level).
+- If the SL and the target are both touched on the same day, the **SL is assumed first**. This is conservative, because daily candles can't show which came first.
+- Each stock holds only one position at a time. Different stocks can overlap, up to the optional max-open-positions cap (on the same day, signals with tighter stops are taken first). "Capital needed" = the most positions open at once × capital per trade.
+- The scanner replays the last year through the same engine, so it only shows signals the backtest would actually take (not blocked by the market filter, an open trade, a cooldown or the position cap).
+- Round-trip charges are 0.1% by default. You can also set an optional time exit.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Universe
+- **Broad indices:** NIFTY 50, Next 50, 100, 200, 500, Midcap 150, Smallcap 250
+- **Sectoral indices:** Bank, Private Bank, PSU Bank, Financial Services, IT, Pharma, Healthcare, Auto, FMCG, Metal, Realty, Energy, Oil & Gas, Media, Consumer Durables, Infra, PSE
+- **Sector filter:** applies to any index. It uses NSE's "Industry" classification, so you can pick, for example, *NIFTY 500 → Capital Goods + Healthcare*.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Free data sources (no API keys)
+| What | Source |
+|---|---|
+| Daily OHLC (split-adjusted) | Yahoo Finance chart endpoint, `query1/2.finance.yahoo.com/v8/finance/chart/<SYMBOL>.NS` |
+| Index constituents and industry | NSE archive CSVs, `archives.nseindia.com/content/indices/ind_nifty500list.csv` etc. |
+
+Yahoo is unofficial and can rate-limit. The app caches candles in Postgres, so each stock is downloaded once and then only the last few days are refreshed (every 2 hours). To switch to an official free feed later, replace `src/lib/yahoo.ts`. Broker APIs such as Upstox, Angel One SmartAPI and Dhan give free historical candles with an account.
+
+## Run it
+```bash
+npm install
+cp .env.example .env.local   # DATABASE_URL (optional; without it the cache is in memory)
+npm run db:up                # Postgres on localhost:5433 (Docker)
+npm run db:push              # create tables (re-run after pulling schema changes)
+npm run dev                  # http://localhost:3000
+npm test                     # engine + strategy unit tests
+npx tsx scripts/research-protection.ts   # re-run the protection research (needs cached data)
+```
+
+## Other files
+- `src/lib/candles.ts`: candle cache (Postgres or memory)
+- `src/lib/yahoo.ts`, `src/lib/nse.ts`: data sources
+- `src/app/api/*`: `scan`, `backtest`, `backtest/runs`, `candles/[symbol]`, `indices`
+- Pages: `/` scanner, `/backtest`, `/history`, `/chart/[symbol]`

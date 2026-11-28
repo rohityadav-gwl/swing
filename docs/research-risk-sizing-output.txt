@@ -1,0 +1,58 @@
+
+=== sma-bounce · NIFTY200 · 2017→today · max 10 open
+sizing                          │ trades  win%    P&L     maxDD  capNeeded  P&L/cap  avgLoss  worstLoss avgPos   avgWin  yrs+
+Fixed ₹1L per trade (old)       │   1219  44.3  15.61L   1.76L   9.99L     156%    -4442    -23671   0.99L     8459   8/10
+Risk ₹5,000 · max ₹1L/position  │   1219  44.3  14.17L   1.41L   9.98L     142%    -4007    -13551   0.94L     7663   8/10
+Risk ₹5,000 · max ₹2L/position  │   1223  44.4  17.58L   1.64L  17.81L      99%    -5180    -14811   1.30L     9736   8/10
+Risk ₹5,000 · max ₹5L/position  │   1223  44.4  17.87L   1.64L  20.95L      85%    -5232    -14811   1.33L     9855   8/10
+
+=== sma-bounce · SMALLCAP250 · 2017→today · max 10 open
+sizing                          │ trades  win%    P&L     maxDD  capNeeded  P&L/cap  avgLoss  worstLoss avgPos   avgWin  yrs+
+Fixed ₹1L per trade (old)       │   1262  44.1  21.47L   3.26L  10.00L     215%    -5631    -74682   0.99L    11024   8/10
+Risk ₹5,000 · max ₹1L/position  │   1262  44.1  16.62L   2.40L   9.97L     167%    -4630    -74682   0.88L     8869   7/10
+Risk ₹5,000 · max ₹2L/position  │   1262  44.1  18.00L   2.94L  15.69L     115%    -5342   -140101   1.06L    10023   6/10
+Risk ₹5,000 · max ₹5L/position  │   1262  44.1  18.11L   2.92L  16.04L     113%    -5362   -140101   1.07L    10068   7/10
+
+=== breakout-52w · NIFTY200 · 2017→today · max 10 open
+sizing                          │ trades  win%    P&L     maxDD  capNeeded  P&L/cap  avgLoss  worstLoss avgPos   avgWin  yrs+
+Fixed ₹1L per trade (old)       │    742  43.9  18.66L   2.12L   9.99L     187%    -6475    -19299   0.99L    14017  10/10
+Risk ₹5,000 · max ₹1L/position  │    738  44.1  11.10L   1.51L   9.52L     117%    -4737     -8078   0.77L     9412   9/10
+Risk ₹5,000 · max ₹2L/position  │    738  44.1  11.48L   1.55L  12.80L      90%    -5060     -8078   0.86L     9942   9/10
+Risk ₹5,000 · max ₹5L/position  │    738  44.1  11.45L   1.55L  12.93L      89%    -5069     -8078   0.86L     9944   9/10
+
+=== breakout-52w · SMALLCAP250 · 2017→today · max 10 open
+sizing                          │ trades  win%    P&L     maxDD  capNeeded  P&L/cap  avgLoss  worstLoss avgPos   avgWin  yrs+
+Fixed ₹1L per trade (old)       │    683  46.4  29.10L   2.66L   9.99L     291%    -8827    -62690   1.00L    19480   8/10
+Risk ₹5,000 · max ₹1L/position  │    683  46.4  12.30L   1.64L   8.14L     151%    -5211    -59600   0.63L     9947   7/10
+Risk ₹5,000 · max ₹2L/position  │    683  46.4  12.34L   1.71L   8.47L     146%    -5262    -59600   0.64L    10017   7/10
+Risk ₹5,000 · max ₹5L/position  │    683  46.4  12.34L   1.71L   8.47L     146%    -5262    -59600   0.64L    10017   7/10
+
+=== sma-bounce · NIFTY200 · 2017→today · no position limit
+sizing                          │ trades  win%    P&L     maxDD  capNeeded  P&L/cap  avgLoss  worstLoss avgPos   avgWin  yrs+
+Fixed ₹1L per trade (old)       │   3874  43.0  66.80L   7.74L  88.22L      76%    -5507    -23671   0.99L    11283   7/10
+Risk ₹5,000 · max ₹1L/position  │   3873  43.0  47.60L   6.46L  78.20L      61%    -4521    -16841   0.87L     8830   7/10
+Risk ₹5,000 · max ₹2L/position  │   3880  43.1  51.18L   7.03L  94.46L      54%    -5153    -20783   1.04L     9868   6/10
+Risk ₹5,000 · max ₹5L/position  │   3880  43.1  51.35L   7.03L  95.56L      54%    -5168    -20783   1.05L     9898   6/10
+
+=== sma-bounce · SMALLCAP250 · 2017→today · no position limit
+sizing                          │ trades  win%    P&L     maxDD  capNeeded  P&L/cap  avgLoss  worstLoss avgPos   avgWin  yrs+
+Fixed ₹1L per trade (old)       │   3814  42.1  71.46L  13.33L  88.63L      81%    -6792    -74682   1.00L    13813   8/10
+Risk ₹5,000 · max ₹1L/position  │   3814  42.1  45.15L   8.63L  62.63L      72%    -4856    -74682   0.78L     9500   8/10
+Risk ₹5,000 · max ₹2L/position  │   3814  42.1  45.76L   8.90L  71.08L      64%    -5175   -140101   0.86L     9979   8/10
+Risk ₹5,000 · max ₹5L/position  │   3814  42.1  45.84L   8.88L  71.17L      64%    -5182   -140101   0.86L     9994   8/10
+
+=== breakout-52w · NIFTY200 · 2017→today · no position limit
+sizing                          │ trades  win%    P&L     maxDD  capNeeded  P&L/cap  avgLoss  worstLoss avgPos   avgWin  yrs+
+Fixed ₹1L per trade (old)       │   2438  46.0  75.40L   6.09L  98.94L      76%    -8023    -74067   0.99L    16183   8/10
+Risk ₹5,000 · max ₹1L/position  │   2435  46.0  43.40L   3.34L  67.99L      64%    -4918    -31090   0.69L     9669   9/10
+Risk ₹5,000 · max ₹2L/position  │   2436  46.0  44.13L   3.37L  71.07L      62%    -5084    -31090   0.73L     9935   9/10
+Risk ₹5,000 · max ₹5L/position  │   2436  46.0  44.14L   3.37L  71.07L      62%    -5086    -31090   0.73L     9939   9/10
+
+=== breakout-52w · SMALLCAP250 · 2017→today · no position limit
+sizing                          │ trades  win%    P&L     maxDD  capNeeded  P&L/cap  avgLoss  worstLoss avgPos   avgWin  yrs+
+Fixed ₹1L per trade (old)       │   2242  47.1 109.44L   9.91L  93.68L     117%   -10659    -78658   1.00L    22400   7/10
+Risk ₹5,000 · max ₹1L/position  │   2241  47.2  44.21L   4.31L  45.93L      96%    -5156    -59600   0.53L     9991   7/10
+Risk ₹5,000 · max ₹2L/position  │   2241  47.2  44.30L   4.39L  46.02L      96%    -5178    -59600   0.54L    10025   7/10
+Risk ₹5,000 · max ₹5L/position  │   2241  47.2  44.29L   4.39L  46.02L      96%    -5179    -59600   0.54L    10025   7/10
+
+[exited with code 0]

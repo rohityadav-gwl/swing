@@ -1,0 +1,26 @@
+hourly data for 200 stocks, from 2024-11-28
+
+share of daily volume traded before 3:15 PM (median): 92%
+3:15 price vs final close, all stock-days: median gap 0.07%, 90% within 0.29%
+
+=== Rising SMA support bounce · 2024-11-28 → today
+signals: at close 1836 · at 3:15 1712 · both 1577
+  3:15 signals still valid at the close: 92%   close signals already visible at 3:15: 86%
+  per trade (one per stock, no capital limit): close-based 699 trades, win 35.2%, avg -0.024R │ 3:15-based 698 trades, win 34.1%, avg -0.060R
+  3:15-only signals (gone by the close): 133, win 30.1%, avg -0.196R │ missed (only at close): 252, win 30.2%, avg -0.179R
+  ₹5L "Your rules" portfolio: close-based P&L ₹1.17L (DD ₹0.71L, 113 trades) │ 3:15-based ₹0.39L (DD ₹0.73L, 119 trades)
+
+=== 52-week high breakout · raw partial volume · 2024-11-28 → today
+signals: at close 480 · at 3:15 408 · both 394
+  3:15 signals still valid at the close: 97%   close signals already visible at 3:15: 82%
+  per trade (one per stock, no capital limit): close-based 232 trades, win 34.9%, avg 0.009R │ 3:15-based 219 trades, win 33.8%, avg -0.036R
+  3:15-only signals (gone by the close): 13, win 23.1%, avg -0.351R │ missed (only at close): 82, win 25.6%, avg -0.277R
+  ₹5L "Your rules" portfolio: close-based P&L ₹-0.79L (DD ₹1.02L, 78 trades) │ 3:15-based ₹-0.60L (DD ₹0.78L, 85 trades)
+
+=== 52-week high breakout · volume ÷ 92% (projected) · 2024-11-28 → today
+signals: at close 480 · at 3:15 468 · both 436
+  3:15 signals still valid at the close: 93%   close signals already visible at 3:15: 91%
+  per trade (one per stock, no capital limit): close-based 232 trades, win 34.9%, avg 0.009R │ 3:15-based 241 trades, win 33.6%, avg -0.039R
+  3:15-only signals (gone by the close): 29, win 27.6%, avg -0.244R │ missed (only at close): 41, win 22.0%, avg -0.382R
+  ₹5L "Your rules" portfolio: close-based P&L ₹-0.79L (DD ₹1.02L, 78 trades) │ 3:15-based ₹-1.05L (DD ₹1.12L, 76 trades)
+

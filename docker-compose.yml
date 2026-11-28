@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: swing
+      POSTGRES_PASSWORD: swing
+      POSTGRES_DB: swing
+    ports:
+      - "5433:5432"
+    volumes:
+      - swing_pg:/var/lib/postgresql/data
+volumes:
+  swing_pg:

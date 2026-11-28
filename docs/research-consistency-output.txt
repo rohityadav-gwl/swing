@@ -1,0 +1,10 @@
+
+=== NIFTY200 2017-2026, ₹1L per trade ===
+SMA bounce     trades  5236 · win 40.5% · P&L ₹36.5L · profitable months 66/114 (58%) · profitable years 7/10 (70%)
+52w breakout   trades  2932 · win 42.3% · P&L ₹49.9L · profitable months 67/116 (58%) · profitable years 7/10 (70%)
+Both together  trades  8168 · win 41.1% · P&L ₹86.4L · profitable months 66/116 (57%) · profitable years 6/10 (60%)
+
+=== SMALLCAP250 2017-2026, ₹1L per trade ===
+SMA bounce     trades  5136 · win 40.6% · P&L ₹45.6L · profitable months 65/113 (58%) · profitable years 8/10 (80%)
+52w breakout   trades  2640 · win 42.2% · P&L ₹61.0L · profitable months 63/109 (58%) · profitable years 7/10 (70%)
+Both together  trades  7776 · win 41.2% · P&L ₹106.5L · profitable months 68/116 (59%) · profitable years 8/10 (80%)

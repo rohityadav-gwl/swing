@@ -1,0 +1,56 @@
+import type { Candle } from "@/lib/types";
+
+export type { Candle };
+
+/** Flat numeric parameter map. Every strategy/engine setting is a number (0 = off for toggles). */
+export type Params = Record<string, number>;
+
+/** Declarative parameter definition — drives form rendering, defaults and server-side validation. */
+export interface ParamDef {
+  key: string;
+  label: string;
+  default: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  /** Must be an integer */
+  int?: boolean;
+  hint?: string;
+  /** UI grouping, e.g. "Setup", "Risk", "Sideways protection" */
+  group?: string;
+}
+
+/** A long entry produced by a strategy on bar `index` (entry at that bar's close). */
+export interface Signal {
+  index: number;
+  date: string;
+  entry: number;
+  stopLoss: number;
+  target: number;
+  /** (entry - SL) / entry, in % */
+  riskPct: number;
+}
+
+/** A setup that matched the core rules but was rejected by a filter. */
+export interface Blocked {
+  index: number;
+  date: string;
+  /** Machine-readable reason, e.g. "market", "flat-sma" */
+  reason: string;
+  detail: string;
+}
+
+/** A line to draw on the price chart (e.g. an SMA). */
+export interface Overlay {
+  id: string;
+  label: string;
+  color: string;
+  points: { time: string; value: number }[];
+}
+
+export interface Evaluation {
+  /** One entry per candle: the signal on that bar, or null */
+  signals: (Signal | null)[];
+  blocked: Blocked[];
+  overlays: Overlay[];
+}

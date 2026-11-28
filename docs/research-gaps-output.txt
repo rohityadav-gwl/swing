@@ -1,0 +1,32 @@
+
+=== sma-bounce · NIFTY200 · 2017→today · Your rules (₹5,000 risk, max ₹1L)
+trades 644 · stopped normally 308 · GAP below stop 33 (5.1% of trades, 9.7% of stop-outs)
+  gap stop-outs: avg loss ₹-5,451 vs planned ≈ ₹-4,139 → extra ₹1,312 per gap, ₹43,290 total over the period
+  worst gap: MFSL 2020-02-03: stop ₹496.80, opened ₹442.00 (-11.0% below stop) → loss ₹-14,233 instead of ≈ ₹-5,202
+  gaps costing > ₹5,000 extra: 1 · > ₹20,000 extra: 0
+gap above target 26 → extra gain ₹18,384 total
+net effect of gaps on total P&L: ₹-24,906 (total P&L ₹925,566)
+
+=== sma-bounce · SMALLCAP250 · 2017→today · Your rules (₹5,000 risk, max ₹1L)
+trades 730 · stopped normally 380 · GAP below stop 32 (4.4% of trades, 7.8% of stop-outs)
+  gap stop-outs: avg loss ₹-5,907 vs planned ≈ ₹-4,769 → extra ₹1,139 per gap, ₹36,446 total over the period
+  worst gap: FIVESTAR 2025-04-07: stop ₹667.76, opened ₹613.80 (-8.1% below stop) → loss ₹-9,785 instead of ≈ ₹-5,096
+  gaps costing > ₹5,000 extra: 0 · > ₹20,000 extra: 0
+gap above target 28 → extra gain ₹20,380 total
+net effect of gaps on total P&L: ₹-16,066 (total P&L ₹829,852)
+
+=== breakout-52w · NIFTY200 · 2017→today · Your rules (₹5,000 risk, max ₹1L)
+trades 505 · stopped normally 246 · GAP below stop 23 (4.6% of trades, 8.6% of stop-outs)
+  gap stop-outs: avg loss ₹-5,742 vs planned ≈ ₹-4,923 → extra ₹819 per gap, ₹18,848 total over the period
+  worst gap: BSE 2026-02-16: stop ₹2949.59, opened ₹2810.00 (-4.7% below stop) → loss ₹-8,177 instead of ≈ ₹-5,110
+  gaps costing > ₹5,000 extra: 0 · > ₹20,000 extra: 0
+gap above target 19 → extra gain ₹28,587 total
+net effect of gaps on total P&L: ₹9,739 (total P&L ₹925,902)
+
+=== breakout-52w · SMALLCAP250 · 2017→today · Your rules (₹5,000 risk, max ₹1L)
+trades 587 · stopped normally 285 · GAP below stop 20 (3.4% of trades, 6.6% of stop-outs)
+  gap stop-outs: avg loss ₹-6,613 vs planned ≈ ₹-5,062 → extra ₹1,550 per gap, ₹31,005 total over the period
+  worst gap: AAVAS 2025-04-07: stop ₹1861.66, opened ₹1674.20 (-10.1% below stop) → loss ₹-13,035 instead of ≈ ₹-5,172
+  gaps costing > ₹5,000 extra: 1 · > ₹20,000 extra: 0
+gap above target 30 → extra gain ₹59,581 total
+net effect of gaps on total P&L: ₹28,576 (total P&L ₹1,250,365)

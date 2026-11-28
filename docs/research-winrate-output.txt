@@ -1,0 +1,63 @@
+NIFTY 200: 192 stocks · Smallcap 250 (holdout, no overlap): 234 stocks
+
+━━━ BASELINE (app defaults) ━━━
+                                  IS N200 2017-22      │ OOS N200 2023-26     │ HOLD SC250 2017-26   
+variant                           trades  win%   avgR  │ trades  win%   avgR  │ trades  win%   avgR
+baseline                           3182  40.0%  0.160R  │  2054  41.2%  0.185R  │  5136  40.6%  0.187R
+
+━━━ A. ENTRY FILTERS (pre-registered, one setting each) ━━━
+                                  IS N200 2017-22      │ OOS N200 2023-26     │ HOLD SC250 2017-26   
+variant                           trades  win%   avgR  │ trades  win%   avgR  │ trades  win%   avgR
+Relative strength 3M               1952  39.8%  0.162R  │  1474  41.7%  0.198R  │  3408  40.8%  0.206R
+   neighbour: 6M (126d)            1804  40.2%  0.169R  │  1395  40.8%  0.171R  │  3048  40.6%  0.202R
+   IS kept 39.8% vs rejected 39.2% (p=0.654) · better win% in 7/10 years · trades kept 61% → FAIL ❌
+Near 52-week high                  2104  40.1%  0.166R  │  1532  41.2%  0.185R  │  2857  41.3%  0.208R
+   neighbour: within 25%           2652  39.5%  0.146R  │  1847  41.3%  0.188R  │  3980  40.3%  0.177R
+   IS kept 40.1% vs rejected 38.3% (p=0.243) · better win% in 4/10 years · trades kept 66% → FAIL ❌
+Volume above average               1810  40.2%  0.168R  │  1190  40.0%  0.154R  │  2679  41.2%  0.214R
+   neighbour: > 1.5× avg           1010  42.9%  0.254R  │   653  38.0%  0.096R  │  1727  42.0%  0.243R
+   IS kept 40.2% vs rejected 38.4% (p=0.223) · better win% in 4/10 years · trades kept 57% → FAIL ❌
+Strong close                       2404  40.3%  0.173R  │  1697  40.2%  0.160R  │  3544  41.0%  0.215R
+   neighbour: top half             2892  39.6%  0.152R  │  1917  40.8%  0.179R  │  4486  41.0%  0.208R
+   IS kept 40.3% vs rejected 38.4% (p=0.203) · better win% in 6/10 years · trades kept 76% → FAIL ❌
+Rejection wick                     1600  39.0%  0.127R  │  1007  39.4%  0.126R  │  2368  38.9%  0.145R
+   neighbour: wick ≥ 0.5× body     2103  40.2%  0.165R  │  1352  40.8%  0.166R  │  3118  39.3%  0.154R
+   IS kept 39.0% vs rejected 39.5% (p=0.714) · better win% in 2/10 years · trades kept 50% → FAIL ❌
+Previous day red                   2529  40.6%  0.178R  │  1610  40.0%  0.150R  │  3931  39.8%  0.159R
+   IS kept 40.6% vs rejected 37.6% (p=0.037) · better win% in 4/10 years · trades kept 79% → FAIL ❌
+
+━━━ B. ENTRY TIMING ━━━
+                                  IS N200 2017-22      │ OOS N200 2023-26     │ HOLD SC250 2017-26   
+variant                           trades  win%   avgR  │ trades  win%   avgR  │ trades  win%   avgR
+Next-day break of signal high      2408  39.4%  0.159R  │  1617  41.2%  0.203R  │  3685  39.2%  0.158R
+
+━━━ C. EXIT MANAGEMENT (win rate rises mechanically — judge by avgR) ━━━
+                                  IS N200 2017-22      │ OOS N200 2023-26     │ HOLD SC250 2017-26   
+variant                           trades  win%   avgR  │ trades  win%   avgR  │ trades  win%   avgR
+Target 1:2 (current)               3182  40.0%  0.160R  │  2054  41.2%  0.185R  │  5136  40.6%  0.187R   P&L ₹L IS/OOS/HOLD: 22.1/14.4/45.6
+Target 1:1.5                       3454  46.1%  0.117R  │  2271  47.6%  0.141R  │  5556  47.0%  0.142R   P&L ₹L IS/OOS/HOLD: 17.7/13.1/36.2
+Target 1:1                         3923  55.6%  0.079R  │  2613  55.6%  0.071R  │  6226  55.5%  0.084R   P&L ₹L IS/OOS/HOLD: 14.4/7.8/25.6
+1:2 + stop to entry at +1R         3554  31.4%  0.138R  │  2344  31.7%  0.137R  │  5677  31.7%  0.146R   P&L ₹L IS/OOS/HOLD: 19.5/12.6/37.4
+Book 50% at 1R, rest 1:2, SL→entry 3554  55.3%  0.105R  │  2344  55.8%  0.104R  │  5677  55.1%  0.109R   P&L ₹L IS/OOS/HOLD: 16.0/9.9/28.9
+Book 50% at 1R, rest 1:3, SL→entry 3370  55.5%  0.139R  │  2200  55.6%  0.139R  │  5441  55.2%  0.132R   P&L ₹L IS/OOS/HOLD: 18.7/12.5/32.2
+
+━━━ D. BEST PASSING FILTERS COMBINED (only if ≥2 passed) ━━━
+(0 filter passed — nothing to combine)
+
+━━━ E. POST-HOC IDEA (suggested by earlier exploration of NIFTY 200 → only the Smallcap 250 holdout counts) ━━━
+                                  IS N200 2017-22      │ OOS N200 2023-26     │ HOLD SC250 2017-26   
+variant                           trades  win%   avgR  │ trades  win%   avgR  │ trades  win%   avgR
+Stop ≥ 1× ATR(14) away             2124  39.5%  0.153R  │  1518  38.2%  0.101R  │  2901  41.2%  0.213R   HOLD kept 41.2% vs rejected 38.2% p=0.0107
+   neighbour: ≥ 0.75× ATR          2718  39.7%  0.156R  │  1843  41.0%  0.184R  │  4033  40.8%  0.193R   HOLD kept 40.8% vs rejected 39.3% p=0.2370
+   neighbour: ≥ 1.25× ATR          1453  39.5%  0.157R  │  1090  39.1%  0.128R  │  1915  42.3%  0.251R   HOLD kept 42.3% vs rejected 39.1% p=0.0117
+   SC250 per-year win% base → ATR filter: 2017: 45→44  2018: 26→28  2019: 30→28  2020: 51→54  2021: 44→47  2022: 39→43  2023: 53→55  2024: 38→36  2025: 35→34  2026: 43→41
+   better in 5/10 years
+
+━━━ VERDICTS ━━━
+(6 filters tested → Bonferroni-adjusted significance level is 0.05/6 ≈ 0.008)
+Relative strength 3M: FAIL (win↑ all 3: false, avgR held: true, years 7/10, p=0.654)
+Near 52-week high: FAIL (win↑ all 3: false, avgR held: true, years 4/10, p=0.243)
+Volume above average: FAIL (win↑ all 3: false, avgR held: false, years 4/10, p=0.223)
+Strong close: FAIL (win↑ all 3: false, avgR held: false, years 6/10, p=0.203)
+Rejection wick: FAIL (win↑ all 3: false, avgR held: false, years 2/10, p=0.714)
+Previous day red: FAIL (win↑ all 3: false, avgR held: false, years 4/10, p=0.037)

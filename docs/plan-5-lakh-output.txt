@@ -1,0 +1,28 @@
+
+=== sma-bounce · NIFTY200 · 2017-01-01 → today · ₹5L account · 0.25% charges
+plan                      │ trades win%  total P&L  per yr  maxDD (% of 5L) losing yrs  worst yr        streak(₹)          avgLoss worstLoss avgUsed
+A ₹50k per trade          │   1215 44.3     ₹6.77L  13.7%    ₹1.17L (23.3%)  3/10      2018 -11.0%   25 losses  ₹-0.64L     -2287    -11902 ₹3.67L
+B ₹1L per trade           │    679 44.1     ₹7.11L  14.4%    ₹1.56L (31.2%)  2/10      2018 -20.4%   15 losses  ₹-0.78L     -4187    -11150 ₹3.68L
+C risk ₹5,000, max ₹1L    │    651 47.0     ₹9.26L  18.7%    ₹0.79L (15.8%)  1/10      2018  -8.2%   11 losses  ₹-0.54L     -4065    -14233 ₹3.61L
+D risk ₹2,500, max ₹50k   │   1338 44.7     ₹7.66L  15.5%    ₹0.70L (13.9%)  1/10      2018  -6.5%   18 losses  ₹-0.44L     -2144     -6844 ₹3.60L
+
+=== breakout-52w · NIFTY200 · 2017-01-01 → today · ₹5L account · 0.25% charges
+plan                      │ trades win%  total P&L  per yr  maxDD (% of 5L) losing yrs  worst yr        streak(₹)          avgLoss worstLoss avgUsed
+A ₹50k per trade          │    733 44.3     ₹8.84L  17.9%    ₹1.10L (22.0%)  0/10      2018  +0.5%   14 losses  ₹-0.63L     -3306     -9654 ₹3.64L
+B ₹1L per trade           │    388 43.1     ₹7.88L  15.9%    ₹1.50L (29.9%)  4/10      2026 -12.7%   13 losses  ₹-0.88L     -6273    -17353 ₹3.82L
+C risk ₹5,000, max ₹1L    │    511 46.7     ₹9.26L  18.7%    ₹1.30L (26.1%)  2/10      2026  -9.5%   16 losses  ₹-0.79L     -4921     -8177 ₹3.60L
+D risk ₹2,500, max ₹50k   │    988 45.1     ₹7.28L  14.7%    ₹0.95L (19.0%)  1/10      2026  -5.3%   17 losses  ₹-0.41L     -2482    -15564 ₹3.50L
+
+=== sma-bounce · NIFTY500 · 2017-01-01 → today · ₹5L account · 0.25% charges
+plan                      │ trades win%  total P&L  per yr  maxDD (% of 5L) losing yrs  worst yr        streak(₹)          avgLoss worstLoss avgUsed
+A ₹50k per trade          │   1446 43.2     ₹6.37L  12.9%    ₹1.18L (23.6%)  3/10      2018 -15.3%   34 losses  ₹-0.93L     -2157    -37098 ₹3.62L
+B ₹1L per trade           │    773 42.2     ₹4.83L   9.8%    ₹1.51L (30.1%)  2/10      2018 -22.0%   24 losses  ₹-1.15L     -4058    -74775 ₹3.70L
+C risk ₹5,000, max ₹1L    │    749 45.9     ₹8.60L  17.4%    ₹1.35L (26.9%)  1/10      2018 -23.2%   17 losses  ₹-0.78L     -4090    -74775 ₹3.70L
+D risk ₹2,500, max ₹50k   │   1525 44.0     ₹7.67L  15.5%    ₹1.07L (21.4%)  2/10      2018 -11.3%   32 losses  ₹-0.76L     -2115    -37098 ₹3.69L
+
+=== breakout-52w · NIFTY500 · 2017-01-01 → today · ₹5L account · 0.25% charges
+plan                      │ trades win%  total P&L  per yr  maxDD (% of 5L) losing yrs  worst yr        streak(₹)          avgLoss worstLoss avgUsed
+A ₹50k per trade          │    815 43.2     ₹9.47L  19.1%    ₹1.10L (22.0%)  2/10      2018 -17.4%   21 losses  ₹-0.78L     -3210    -11954 ₹3.73L
+B ₹1L per trade           │    465 43.0     ₹8.90L  18.0%    ₹1.41L (28.3%)  2/10      2025 -21.1%   15 losses  ₹-0.86L     -6210    -23908 ₹3.84L
+C risk ₹5,000, max ₹1L    │    581 46.9    ₹10.33L  20.9%    ₹0.72L (14.4%)  1/10      2025  -1.6%   13 losses  ₹-0.64L     -5042    -13035 ₹3.80L
+D risk ₹2,500, max ₹50k   │   1137 46.8    ₹10.19L  20.6%    ₹0.85L (17.0%)  1/10      2018  -7.9%   28 losses  ₹-0.70L     -2467     -6518 ₹3.68L

@@ -1,0 +1,62 @@
+Rising SMA support bounce: 154 stocks with data since 2017 (current NIFTY 200 members → some survivorship bias)
+
+=== IS 2017-22 · no position limit ===
+variant                        trades   win%   avgR      P&L ₹    maxDD ₹  P&L/DD
+baseline (no protection)         3765   38.5  0.116    1848490     700568    2.64
+cooldown 10 after SL             3155   38.1  0.101    1378448     547715    2.52
+fresh-pullback reset 3%          1815   38.8  0.127     910829     327210    2.78
+SMA slope ≥ 1%/20                2961   38.4  0.115    1358986     576520    2.36
+chop ≤ 4 crosses/20              3406   38.4  0.112    1696378     659245    2.57
+NIFTY > SMA20                    2614   39.5  0.146    1687517     425307    3.97
+NIFTY > SMA50                    2901   39.6  0.151    1839094     374000    4.92
+NIFTY > SMA100                   3200   38.6  0.117    1464324     728513    2.01
+stock > SMA200                   2986   38.7  0.124    1496162     363959    4.11
+NIFTY > SMA50 + stock > SMA200   2266   39.5  0.149    1352270     219202    6.17
+NIFTY > SMA50 + cooldown 10      2469   39.6  0.150    1558651     296667    5.25
+NIFTY > SMA50 + reset 3%         1340   41.2  0.200    1093916     129124    8.47
+
+=== OOS 2023-26 · no position limit ===
+variant                        trades   win%   avgR      P&L ₹    maxDD ₹  P&L/DD
+baseline (no protection)         2619   39.5  0.139    1458175     312220    4.67
+cooldown 10 after SL             2160   39.1  0.124    1104967     353543    3.13
+fresh-pullback reset 3%          1202   37.5  0.078     502123     198785    2.53
+SMA slope ≥ 1%/20                1970   39.5  0.138    1114204     277712    4.01
+chop ≤ 4 crosses/20              2368   39.3  0.130    1217186     340333    3.58
+NIFTY > SMA20                    1673   41.5  0.196    1159355     269059    4.31
+NIFTY > SMA50                    1718   41.2  0.186    1162707     260161    4.47
+NIFTY > SMA100                   1860   39.5  0.139    1005324     320325    3.14
+stock > SMA200                   2208   38.6  0.114    1060217     456074    2.32
+NIFTY > SMA50 + stock > SMA200   1438   40.4  0.165     883775     262371    3.37
+NIFTY > SMA50 + cooldown 10      1479   40.7  0.170     952534     275224    3.46
+NIFTY > SMA50 + reset 3%          762   39.2  0.129     456167     179499    2.54
+
+=== IS 2017-22 · max 10 open positions (₹10L capital) ===
+variant                        trades   win%   avgR      P&L ₹    maxDD ₹  P&L/DD
+baseline (no protection)         1982   38.0  0.092     646867     333979    1.94
+cooldown 10 after SL             1915   38.2  0.097     757663     259665    2.92
+fresh-pullback reset 3%          1340   38.5  0.116     541007     272527    1.99
+SMA slope ≥ 1%/20                1839   38.9  0.121     781416     269177    2.90
+chop ≤ 4 crosses/20              1865   37.7  0.084     676573     285448    2.37
+NIFTY > SMA20                    1434   40.0  0.156     706014     122996    5.74
+NIFTY > SMA50                    1477   40.0  0.157     769549     117833    6.53
+NIFTY > SMA100                   1687   39.2  0.130     713715     185477    3.85
+stock > SMA200                   1735   39.0  0.130     775478     201714    3.84
+NIFTY > SMA50 + stock > SMA200   1292   39.6  0.148     627519     128956    4.87
+NIFTY > SMA50 + cooldown 10      1440   40.0  0.155     693425     144801    4.79
+NIFTY > SMA50 + reset 3%          990   41.0  0.192     645699     114177    5.66
+
+=== OOS 2023-26 · max 10 open positions (₹10L capital) ===
+variant                        trades   win%   avgR      P&L ₹    maxDD ₹  P&L/DD
+baseline (no protection)         1406   38.8  0.110     554496     160521    3.45
+cooldown 10 after SL             1300   38.3  0.094     479747     157031    3.06
+fresh-pullback reset 3%           854   38.6  0.111     373763     125251    2.98
+SMA slope ≥ 1%/20                1133   39.8  0.139     628429     128578    4.89
+chop ≤ 4 crosses/20              1293   38.1  0.085     390743     150520    2.60
+NIFTY > SMA20                     853   41.5  0.186     436871     143405    3.05
+NIFTY > SMA50                     838   40.2  0.145     384337     146500    2.62
+NIFTY > SMA100                    866   39.0  0.123     385387     109907    3.51
+stock > SMA200                   1290   38.2  0.095     473028     203949    2.32
+NIFTY > SMA50 + stock > SMA200    775   39.7  0.140     318223     142517    2.23
+NIFTY > SMA50 + cooldown 10       821   39.8  0.137     390352     121016    3.23
+NIFTY > SMA50 + reset 3%          526   40.5  0.170     314840     111531    2.82
+
