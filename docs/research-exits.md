@@ -4,15 +4,15 @@
 
 **Answer:** not with a fixed number of slots, which is how most traders with limited capital trade. The options are in the app but **off by default**. Script: `scripts/research-exits.ts` (output in `docs/research-exits-output.txt`).
 
-## New settings (Backtest → "Exit after target")
+## Settings (Backtest → "Exit")
 | Setting | Meaning | Default |
 |---|---|---|
-| Book % at target | How much to sell when the target is hit (100 = all) | 100 |
-| After target, stop at entry + N R | Profit locked in for the rest (0 = breakeven) | 0 |
+| How to exit | "Sell all at the target" (100%) or "Sell half, trail the rest" (50%) | Sell all |
+| Then move the stop for the rest to entry + N R | Profit locked in for the rest (0 = breakeven) | 0 |
 | Trail: N ATR below the high | The rest exits if price falls N × ATR below the highest high since entry | off |
-| Trail: close below EMA N | The rest exits at the first close below the N-day EMA | off |
+| Trail the rest: exit on a close below EMA N | The rest exits at the first close below the N-day EMA | off |
 
-Until the target is hit, every variant is identical, so the win rate cannot fall. Exits after the target show as "📈 Target + trailed".
+The trailing settings only appear when "Sell half, trail the rest" is chosen. Until the target is hit, every variant is identical, so the win rate cannot fall. Exits after the target show as "📈 Target + trailed".
 
 ## Method
 - **Fixed in advance:**

@@ -101,7 +101,8 @@ export function StrategyPanel({ cfg, execKeys }: { cfg: RunConfig; execKeys?: st
           </p>
         </div>
       )}
-      <ParamFields defs={execDefs} value={cfg.exec} onChange={cfg.setExec} collapsed={["Protection", "Exit after target"]} />
+      <ParamFields defs={execDefs} value={cfg.exec} onChange={cfg.setExec} collapsed={["Protection"]} />
+      {execDefs.some((d) => d.key === "bookPct") && <ExitSummary exec={cfg.exec} rr={cfg.params.rr} sides={!cfg.crypto || cfg.exec.direction === 1 ? "long" : cfg.exec.direction === -1 ? "short" : "both"} />}
       {cfg.crypto && execDefs.some((d) => d.key === "leverage") && <LeverageNote leverage={cfg.exec.leverage} mmr={cfg.exec.maintenanceMarginPct} />}
     </div>
   );
@@ -119,5 +120,34 @@ function LeverageNote({ leverage, mmr }: { leverage: number; mmr: number }) {
         ? "No leverage: you pay the full position value and can't be liquidated."
         : `At ${leverage}× you are liquidated if price moves about ${liq.toFixed(1)}% against you. Setups whose stop loss is further than that are skipped. Your loss on a normal stop is still the risk per trade.`}
     </p>
+  );
+}
+
+/** One plain-English sentence describing exactly how a trade will be closed with the current settings. */
+function ExitSummary({ exec, rr, sides }: { exec: Record<string, number>; rr?: number; sides: "long" | "short" | "both" }) {
+  const target = `the 1:${rr ?? 2} target`;
+  const below = sides === "short" ? "above" : sides === "both" ? "below (above for a short)" : "below";
+  const best = sides === "short" ? "a rise of" : sides === "both" ? "a move against the trade of" : "a fall of";
+  const from = sides === "short" ? "lowest" : sides === "both" ? "best" : "highest";
+  const timeExit = exec.maxHoldDays > 0 ? ` or after ${exec.maxHoldDays} days` : "";
+  let text: string;
+  let warn = false;
+  if (exec.bookPct >= 100) {
+    text = `Each trade closes completely at ${target}${timeExit ? ", at the stop loss" : " or at the stop loss"}${timeExit}, whichever comes first.`;
+  } else {
+    const part = exec.bookPct > 0 ? `${exec.bookPct}% is sold at ${target}` : `nothing is sold at ${target}`;
+    const stop = exec.lockR > 0 ? `entry + ${exec.lockR}R (locks in profit)` : "your entry price (breakeven, it can no longer lose)";
+    const trails = [
+      exec.trailEma > 0 ? `the first daily close ${below} the ${exec.trailEma}-day EMA` : "",
+      exec.trailAtr > 0 ? `${best} ${exec.trailAtr} ATR from the ${from} price` : "",
+    ].filter(Boolean);
+    text = `${part[0].toUpperCase()}${part.slice(1)}; the stop for the rest moves to ${stop}. The rest is closed on ${trails.length ? trails.join(" or ") : "that stop only"}${timeExit}.`;
+    warn = trails.length === 0 && !(exec.maxHoldDays > 0);
+  }
+  return (
+    <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+      <b className="text-slate-700 dark:text-slate-200">Exit: </b>{text}
+      {warn && <span className="mt-1 block text-amber-600">No trailing rule is set, so the rest stays open until price comes back to the stop. Set an EMA or ATR trail.</span>}
+    </div>
   );
 }

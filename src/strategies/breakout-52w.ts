@@ -8,19 +8,19 @@ export const breakout52w: Strategy = {
   id: "breakout-52w",
   name: "52-week high breakout",
   describe: (p) =>
-    `Close above the highest high of the previous ${p.lookback} days, on volume at least ${p.volMult}× the ${p.volPeriod}-day average, with a green candle. ` +
+    `Close above the highest high of the previous ${p.lookback} days${p.volMult > 0 ? `, on volume at least ${p.volMult}× the ${p.volPeriod}-day average` : ""}, with a green candle. ` +
     (p.minBaseDays > 0 ? `Fresh breakouts only: no trading at the high in the previous ${p.minBaseDays} days (a base). ` : "") +
     `Entry at the close. ${describeStop(p, "the breakout candle's low")}. Target 1:${p.rr}. ` +
     `Short (when shorts are enabled): a red close below the lowest low of the previous ${p.lookback} days on the same volume rule, SL above the candle high.`,
   params: [
     { key: "lookback", label: "Breakout lookback (days)", default: 252, min: 20, max: 500, int: true, group: "Setup" },
-    { key: "volPeriod", label: "Volume average (days)", default: 50, min: 5, max: 200, int: true, group: "Setup" },
-    { key: "volMult", label: "Volume ≥ × average", default: 1.5, min: 0, max: 10, step: 0.1, group: "Setup" },
+    { key: "volPeriod", label: "Volume average (days)", default: 50, min: 5, max: 200, int: true, group: "Setup", showIf: { key: "volMult", op: ">", value: 0 } },
+    { key: "volMult", label: "Volume ≥ × average (0 = off)", default: 1.5, min: 0, max: 10, step: 0.1, group: "Setup" },
     ...RISK_PARAMS,
     { key: "minBaseDays", label: "Fresh breakout: base of N days (0 = off)", default: 0, min: 0, max: 250, int: true, group: "Re-entry protection", hint: "Optional. Only buy if the stock did NOT trade at its high in the previous N days (a base), not a re-trigger after a recent breakout. Research: with a 10-trade limit, 20 gave better trades and lower drawdown but about 15–30% less profit; without a limit it cut profit by more than half" },
   ],
   watch,
-  warmupBars: (p) => Math.max(p.lookback, p.volPeriod, p.minBaseDays) + 5,
+  warmupBars: (p) => Math.max(p.lookback, p.volMult > 0 ? p.volPeriod : 0, p.minBaseDays) + 5,
   evaluate(c: Candle[], p: Params): Evaluation {
     const atrs = atr(c, ATR_PERIOD);
     const highs = c.map((x) => x.high);
@@ -31,11 +31,13 @@ export const breakout52w: Strategy = {
     const blocked: Blocked[] = [];
     const signals: (Signal | null)[] = c.map((x, i) => {
       const h = hh[i], v = av[i - 1];
-      if (h == null || v == null || i < 1) return null;
+      if (h == null || i < 1) return null;
+      // volMult = 0 turns the volume rule off, so the (hidden) volume average must not hold signals back either.
+      const volOk = p.volMult <= 0 || (v != null && x.volume >= p.volMult * v);
       // Breakdown short (mirror): red close below the prior low on volume. Traded only if the engine allows shorts.
       const l = ll[i];
-      if (l != null && x.close < l && x.close < x.open && x.volume >= p.volMult * v) return shortSignal(c, i, x.high, p, atrs);
-      if (!(x.close > h && x.close > x.open && x.volume >= p.volMult * v)) return null;
+      if (l != null && x.close < l && x.close < x.open && volOk) return shortSignal(c, i, x.high, p, atrs);
+      if (!(x.close > h && x.close > x.open && volOk)) return null;
       // Fresh breakout: the high must have been set before the last N days (recent highs strictly below it).
       if (recent && recent[i] != null && recent[i]! >= h) {
         blocked.push({ index: i, date: x.date, reason: "no-base", detail: `traded at its high within the last ${p.minBaseDays} days (no base)` });
@@ -69,9 +71,9 @@ function watch(c: Candle[], p: Params): WatchItem | null {
   const a = atr(c, ATR_PERIOD)[i];
   const v = sma(c.map((x) => x.volume), p.volPeriod)[i];
   if (h == null || a == null || a <= 0 || c[i].close > h) return null;
-  if (breakout52w.evaluate(c.slice(-Math.max(p.lookback, p.volPeriod, ATR_PERIOD) - 5), p).signals.at(-1)) return null;
+  if (breakout52w.evaluate(c.slice(-Math.max(p.lookback, p.volMult > 0 ? p.volPeriod : 0, ATR_PERIOD) - 5), p).signals.at(-1)) return null;
   const distance = (h - c[i].close) / a;
-  const volNeed = v != null ? ` on volume ≥ ${Math.round(p.volMult * v).toLocaleString("en-IN")} shares (${p.volMult}× the ${p.volPeriod}-day average)` : "";
+  const volNeed = v != null && p.volMult > 0 ? ` on volume ≥ ${Math.round(p.volMult * v).toLocaleString("en-IN")} shares (${p.volMult}× the ${p.volPeriod}-day average)` : "";
   return {
     distance,
     distanceLabel: `${distance.toFixed(2)} ATR (${(((h - c[i].close) / c[i].close) * 100).toFixed(1)}%) below the ${p.lookback}-day high`,
