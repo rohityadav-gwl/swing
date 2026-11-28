@@ -7,18 +7,22 @@ import { atr, ema, sma } from "./indicators";
 import type { Candle, Evaluation, ParamDef, Signal } from "./types";
 
 export const EXEC_PARAMS: ParamDef[] = [
-  { key: "riskPerTrade", label: "Risk per trade ₹ (0 = fixed capital)", default: 5000, min: 0, step: 500, group: "Position", hint: "Rupees lost if the stop loss is hit. qty = risk ÷ (entry − stop loss), so every losing trade costs about the same. 0 = put the same capital into every trade instead" },
-  { key: "capitalPerTrade", label: "Capital per trade ₹ (max with risk sizing)", default: 100000, min: 1000, step: 10000, group: "Position", hint: "Fixed-capital mode: the amount in every trade. Risk-sizing mode: the most any one position may be worth, so a very tight stop cannot create a huge position" },
-  { key: "maxCapital", label: "Total capital ₹ (0 = no limit)", default: 500000, min: 0, step: 50000, group: "Position", hint: "Your account size. A signal is skipped if buying it would push the money in open trades above this amount" },
+  { key: "riskPerTrade", label: "Risk per trade (0 = fixed capital)", default: 5000, min: 0, step: 500, group: "Position", hint: "Rupees lost if the stop loss is hit. qty = risk ÷ (entry − stop loss), so every losing trade costs about the same. 0 = put the same capital into every trade instead" },
+  { key: "capitalPerTrade", label: "Capital per trade (max with risk sizing)", default: 100000, min: 1, step: 10000, group: "Position", hint: "Fixed-capital mode: the amount in every trade. Risk-sizing mode: the most any one position may be worth, so a very tight stop cannot create a huge position" },
+  { key: "maxCapital", label: "Total capital (0 = no limit)", default: 500000, min: 0, step: 50000, group: "Position", hint: "Your account size. A signal is skipped if buying it would push the money in open trades above this amount" },
   { key: "maxOpenPositions", label: "Max open positions (0 = no limit)", default: 0, min: 0, max: 500, int: true, group: "Position", hint: "Portfolio cap. When full, new signals are skipped (tighter-stop signals are taken first on the same day)" },
   { key: "chargesPct", label: "Charges % (round trip)", default: 0.25, min: 0, max: 5, step: 0.05, group: "Position", hint: "Delivery trades in India: STT 0.1% each side, stamp duty, exchange fees, DP charges and GST come to about 0.25% round trip" },
   { key: "maxHoldDays", label: "Max hold days (0 = off)", default: 0, min: 0, max: 1000, int: true, group: "Position" },
-  { key: "marketSma", label: "Market filter: NIFTY 50 above SMA (0 = off)", default: 50, min: 0, max: 400, int: true, group: "Protection", hint: "Only take signals when the NIFTY 50 index closes above this SMA. The most effective protection found in research" },
+  { key: "marketSma", label: "Market filter: index trend SMA (0 = off)", default: 50, min: 0, max: 400, int: true, group: "Protection", hint: "Stocks: buy only when NIFTY 50 closes above this SMA. Crypto: longs only when Bitcoin is above it, shorts only when below. The most consistent protection found in research" },
   { key: "stockSma", label: "Stock must be above its SMA (0 = off)", default: 0, min: 0, max: 400, int: true, group: "Protection", hint: "Optional. Set 200 to ignore stocks closing below their own 200-day SMA. Off by default: in backtests it cut profit about 20–35% and only lowered drawdown in 2017–22" },
   { key: "bookPct", label: "Book % at target (100 = sell all)", default: 100, min: 0, max: 100, step: 25, group: "Exit after target", hint: "Share of the position sold when the target is hit. Below 100, the rest keeps running with the trailing rules below" },
   { key: "lockR", label: "After target, stop at entry + N R", default: 0, min: 0, max: 20, step: 0.5, group: "Exit after target", hint: "Where the stop moves once the target is hit (0 = breakeven, 1 = lock 1× the risk as profit)" },
   { key: "trailAtr", label: "Trail: N ATR below the high (0 = off)", default: 0, min: 0, max: 20, step: 0.5, group: "Exit after target", hint: "Remaining shares exit if price falls N × ATR(14) below the highest high since entry" },
   { key: "trailEma", label: "Trail: close below EMA N (0 = off)", default: 0, min: 0, max: 200, int: true, group: "Exit after target", hint: "Remaining shares exit at the close of the first day that closes below this EMA" },
+  { key: "direction", label: "Trade direction", default: 1, min: -1, max: 1, int: true, group: "Leverage & direction", choices: [{ value: 1, label: "Long only" }, { value: -1, label: "Short only" }, { value: 0, label: "Long & short" }], hint: "Long = profit when price rises. Short = profit when price falls. Research: long only did best on BTC, ETH and gold" },
+  { key: "leverage", label: "Leverage", default: 1, min: 1, max: 100, step: 1, group: "Leverage & direction", choices: [1, 2, 3, 5, 10, 20].map((v) => ({ value: v, label: `${v}×` })), hint: "Leverage does not change how much you lose on a stop (that is the risk per trade). It sets how much margin a trade locks up and where liquidation sits: higher leverage = liquidation closer, so wide-stop setups are skipped" },
+  { key: "maintenanceMarginPct", label: "Maintenance margin %", default: 0.5, min: 0, max: 10, step: 0.1, group: "Leverage & direction", hint: "Liquidation happens about (100 ÷ leverage − this)% away from entry. Signals whose stop is beyond that are skipped" },
+  { key: "qtyStep", label: "Quantity step", default: 1, min: 0.000001, step: 0.0001, group: "Leverage & direction", hint: "Smallest tradable unit: 1 share for stocks, 0.0001 for crypto" },
   { key: "cooldownBars", label: "Cooldown after stop loss (bars)", default: 0, min: 0, max: 250, int: true, group: "Protection", hint: "Ignore signals in a stock for N bars after it hits its stop. Cuts repeat entries, but research shows re-entries are not worse trades" },
 ];
 
@@ -32,6 +36,10 @@ export interface ExecParams {
   marketSma: number;
   stockSma: number;
   cooldownBars: number;
+  direction: number;
+  leverage: number;
+  maintenanceMarginPct: number;
+  qtyStep: number;
   bookPct: number;
   lockR: number;
   trailAtr: number;
@@ -39,7 +47,7 @@ export interface ExecParams {
 }
 
 /** "trail" = target was hit, part was booked, and the rest exited via the trailing rules. */
-export type ExitReason = "target" | "stop" | "gap-stop" | "gap-target" | "trail" | "time" | "open";
+export type ExitReason = "target" | "stop" | "gap-stop" | "gap-target" | "trail" | "time" | "open" | "liquidated";
 
 export interface Trade {
   symbol: string;
@@ -56,9 +64,30 @@ export interface Trade {
   pnlPct: number;
   /** P&L in multiples of initial risk */
   r: number;
+  /** Absent = long (all trades before short support) */
+  side?: "long" | "short";
+  /** Funding paid (+) or received (−) while holding a perpetual future, already included in pnl */
+  funding?: number;
+  /** Every sale in order (one leg for a plain exit; two or more when part is booked at the target and the rest trails) */
+  legs?: TradeLeg[];
+}
+
+/** One sale (or buy-back for a short) that closed part or all of a position. */
+export interface TradeLeg {
+  date: string;
+  price: number;
+  qty: number;
+  /** Why this part was closed */
+  why: "target" | "gap-target" | "stop" | "gap-stop" | "breakeven-stop" | "trail-ema" | "trail-atr" | "time" | "liquidated" | "open";
+  /** Stop in force for the rest after this leg (set when the target is booked) */
+  newStop?: number;
+  /** Trailing EMA value on the exit candle (why = "trail-ema") */
+  ema?: number;
 }
 
 export type SkipReason = "in-position" | "cooldown" | "max-positions" | "no-capital";
+
+const isShort = (s: { side?: string }) => s.side === "short";
 
 export interface Skipped {
   symbol: string;
@@ -84,15 +113,20 @@ export function marketOkDates(index: Candle[], period: number): Set<string> {
   return ok;
 }
 
-/** Move signals on "bad market" days into `blocked`. `marketOk = null` → filter off. */
-export function applyMarketFilter(ev: Evaluation, marketOk: Set<string> | null, period: number): Evaluation {
+/**
+ * Market regime filter. Longs only on days the market index closed above its SMA; shorts only on days it
+ * closed at or below it. `marketOk = null` → filter off. `marketName` is used in the explanation.
+ */
+export function applyMarketFilter(ev: Evaluation, marketOk: Set<string> | null, period: number, marketName = "NIFTY 50"): Evaluation {
   if (!marketOk) return ev;
   const signals = ev.signals.slice();
   const blocked = ev.blocked.slice();
   signals.forEach((s, i) => {
-    if (s && !marketOk.has(s.date)) {
+    if (!s) return;
+    const up = marketOk.has(s.date);
+    if (isShort(s) ? up : !up) {
       signals[i] = null;
-      blocked.push({ index: s.index, date: s.date, reason: "market", detail: `NIFTY 50 below its ${period}-SMA` });
+      blocked.push({ index: s.index, date: s.date, reason: "market", detail: `${marketName} ${isShort(s) ? "above" : "below"} its ${period}-SMA` });
     }
   });
   return { ...ev, signals, blocked };
@@ -110,11 +144,13 @@ export function applyStockTrendFilter(ev: Evaluation, candles: Candle[], period:
   signals.forEach((sig, i) => {
     if (!sig) return;
     const v = s[sig.index];
-    if (v == null || candles[sig.index].close <= v) {
+    const close = candles[sig.index].close;
+    // Longs need the close above the SMA; shorts need it below.
+    if (v == null || (isShort(sig) ? close >= v : close <= v)) {
       signals[i] = null;
       blocked.push({
         index: sig.index, date: sig.date, reason: "below-stock-sma",
-        detail: v == null ? `less than ${period} days of history` : `close ${candles[sig.index].close.toFixed(2)} below its ${period}-SMA ${v.toFixed(2)}`,
+        detail: v == null ? `less than ${period} days of history` : `close ${close.toFixed(2)} ${isShort(sig) ? "above" : "below"} its ${period}-SMA ${v.toFixed(2)}`,
       });
     }
   });
@@ -134,12 +170,44 @@ export const LEGACY_EXEC = { riskPerTrade: 0, maxCapital: 0, chargesPct: 0.1 } a
  *  - riskPerTrade > 0: qty = floor(riskPerTrade / (entry − stop)), capped so qty × entry ≤ capitalPerTrade.
  *  - riskPerTrade = 0: qty = floor(capitalPerTrade / entry)  (same capital in every trade).
  */
-export function positionQty(entry: number, stopLoss: number, p: Pick<ExecParams, "riskPerTrade" | "capitalPerTrade">): number {
-  const byCapital = Math.floor(p.capitalPerTrade / entry);
+export function positionQty(
+  entry: number,
+  stopLoss: number,
+  p: Pick<ExecParams, "riskPerTrade" | "capitalPerTrade"> & Partial<Pick<ExecParams, "leverage" | "qtyStep">>,
+): number {
+  const step = p.qtyStep && p.qtyStep > 0 ? p.qtyStep : 1;
+  const lev = p.leverage && p.leverage > 1 ? p.leverage : 1;
+  // Round away float noise (3 × 0.1 = 0.30000000000000004) so fractional quantities display and compare cleanly.
+  const floorStep = (x: number) => roundQty(Math.floor(x / step + 1e-9) * step);
+  // capitalPerTrade = most MARGIN one position may use; with leverage it controls lev × that in value.
+  const byCapital = floorStep((p.capitalPerTrade * lev) / entry);
   if (!(p.riskPerTrade > 0)) return byCapital;
-  const perShare = entry - stopLoss;
+  const perShare = Math.abs(entry - stopLoss);
   if (perShare <= 0) return 0;
-  return Math.min(Math.floor(p.riskPerTrade / perShare), byCapital);
+  return Math.min(floorStep(p.riskPerTrade / perShare), byCapital);
+}
+
+const roundQty = (q: number) => Math.round(q * 1e8) / 1e8;
+
+/** Fraction of the entry price at which a leveraged position is liquidated (≈ 1/leverage − maintenance). */
+export function liquidationDistance(p: Pick<ExecParams, "leverage" | "maintenanceMarginPct">): number | null {
+  if (!(p.leverage > 1)) return null;
+  return 1 / p.leverage - (p.maintenanceMarginPct ?? 0) / 100;
+}
+
+/** Skip signals whose stop is at or beyond the liquidation price (the exchange would close the trade first). */
+export function applyLeverageFilter(ev: Evaluation, p: Pick<ExecParams, "leverage" | "maintenanceMarginPct">): Evaluation {
+  const d = liquidationDistance(p);
+  if (d == null) return ev;
+  const signals = ev.signals.slice();
+  const blocked = ev.blocked.slice();
+  signals.forEach((s, i) => {
+    if (s && s.riskPct / 100 >= d) {
+      signals[i] = null;
+      blocked.push({ index: s.index, date: s.date, reason: "liquidation", detail: `stop ${s.riskPct.toFixed(1)}% away, but ${p.leverage}× leverage liquidates at about ${(d * 100).toFixed(1)}%` });
+    }
+  });
+  return { ...ev, signals, blocked };
 }
 
 // ── Trade resolution ────────────────────────────────────────────────────────
@@ -149,66 +217,107 @@ interface TrailSeries {
   ema: (number | null)[] | null;
 }
 
-function resolve(symbol: string, candles: Candle[], sig: Signal, p: ExecParams, ind: TrailSeries): Candidate | null {
-  const qty = positionQty(sig.entry, sig.stopLoss, p);
-  if (qty < 1) return null;
+/** Price-negated copy: a short on these candles behaves exactly like a long (high ↔ −low). */
+function mirror(c: Candle[]): Candle[] {
+  return c.map((x) => ({ ...x, open: -x.open, high: -x.low, low: -x.high, close: -x.close }));
+}
+
+/**
+ * Resolve one trade. Shorts are resolved as longs on mirrored candles (see `mirror`), so every exit rule —
+ * gaps, same-bar stop-first, booking, trailing, time exit, liquidation — is shared by both sides.
+ * `funding` = sum of funding rates per date (perpetuals); longs pay positive rates, shorts receive them.
+ */
+function resolve(symbol: string, candles: Candle[], sig: Signal, p: ExecParams, ind: TrailSeries, funding?: Map<string, number>): Candidate | null {
+  const short = isShort(sig);
+  const absEntry = sig.entry, absStop = sig.stopLoss, absTarget = sig.target;
+  const qty = positionQty(absEntry, absStop, p);
+  if (!(qty > 0)) return null;
+  if (short) {
+    candles = mirror(candles);
+    sig = { ...sig, entry: -absEntry, stopLoss: -absStop, target: -absTarget };
+  }
+  const liqD = liquidationDistance(p);
+  const liq = liqD == null ? -Infinity : sig.entry - Math.abs(sig.entry) * liqD;
+  const step = p.qtyStep && p.qtyStep > 0 ? p.qtyStep : 1;
   const i = sig.index;
   const risk = sig.entry - sig.stopLoss;
-  const bookQty = p.bookPct >= 100 ? qty : Math.floor((qty * p.bookPct) / 100);
-  let left = qty, proceeds = 0, stop = sig.stopLoss, booked = false, high = 0;
+  const bookQty = p.bookPct >= 100 ? qty : roundQty(Math.floor((qty * p.bookPct) / 100 / step + 1e-9) * step);
+  let left = qty, proceeds = 0, stop = sig.stopLoss, booked = false, high = 0, atrStop = false;
   let reason: ExitReason = "open", j = i + 1;
-  const sell = (px: number, q: number) => { proceeds += px * q; left -= q; };
+  const legs: TradeLeg[] = [];
+  const sell = (px: number, q: number, why: TradeLeg["why"], extra: Partial<TradeLeg> = {}) => {
+    proceeds += px * q;
+    left -= q;
+    legs.push({ date: candles[j].date, price: Math.abs(px), qty: q, why, ...extra });
+  };
+  const emaAt = (k: number) => { const e = ind.ema?.[k]; return e == null ? null : short ? -e : e; }; // mirrored for shorts
   /** Target reached: book part, move the stop up for the rest. Returns true when nothing is left. */
   const book = (px: number, why: ExitReason, barHigh: number) => {
-    sell(px, bookQty);
     booked = true;
     reason = why;
     stop = Math.max(stop, sig.entry + p.lockR * risk);
+    sell(px, Math.min(bookQty, left), why === "gap-target" ? "gap-target" : "target", { newStop: Math.abs(stop) });
     high = barHigh;
-    return left === 0;
+    return left <= 1e-9;
   };
 
   for (; j < candles.length; j++) {
     const b = candles[j];
+    // Leveraged position gapping through the liquidation price: the exchange closes it there.
+    if (b.open <= liq) { sell(liq, left, "liquidated"); reason = "liquidated"; break; }
     if (!booked) {
-      if (b.open <= stop) { sell(b.open, left); reason = "gap-stop"; break; }
+      if (b.open <= stop) { sell(b.open, left, "gap-stop"); reason = "gap-stop"; break; }
       if (b.open >= sig.target) { if (book(b.open, "gap-target", b.high)) break; }
-      else if (b.low <= stop) { sell(stop, left); reason = "stop"; break; }
+      else if (b.low <= stop) { sell(stop, left, "stop"); reason = "stop"; break; }
       else if (b.high >= sig.target) { if (book(sig.target, "target", b.high)) break; }
     } else {
       // Runner: the stop only applies from the bar after it was set.
-      if (b.open <= stop) { sell(b.open, left); reason = "trail"; break; }
-      if (b.low <= stop) { sell(stop, left); reason = "trail"; break; }
+      const why = atrStop ? "trail-atr" : "breakeven-stop";
+      if (b.open <= stop) { sell(b.open, left, why); reason = "trail"; break; }
+      if (b.low <= stop) { sell(stop, left, why); reason = "trail"; break; }
       high = Math.max(high, b.high);
     }
     if (booked) {
-      const e = ind.ema?.[j];
-      if (p.trailEma > 0 && e != null && b.close < e) { sell(b.close, left); reason = "trail"; break; }
+      const e = emaAt(j);
+      if (p.trailEma > 0 && e != null && b.close < e) { sell(b.close, left, "trail-ema", { ema: Math.abs(e) }); reason = "trail"; break; }
       const a = ind.atr?.[j];
-      if (p.trailAtr > 0 && a != null) stop = Math.max(stop, high - p.trailAtr * a);
+      if (p.trailAtr > 0 && a != null && high - p.trailAtr * a > stop) { stop = high - p.trailAtr * a; atrStop = true; }
     }
-    if (p.maxHoldDays > 0 && j - i >= p.maxHoldDays) { sell(b.close, left); reason = booked ? "trail" : "time"; break; }
+    if (p.maxHoldDays > 0 && j - i >= p.maxHoldDays) { sell(b.close, left, "time"); reason = booked ? "trail" : "time"; break; }
   }
-  if (left > 0) { j = candles.length - 1; sell(candles[j].close, left); reason = "open"; }
+  if (left > 1e-9) { j = candles.length - 1; sell(candles[j].close, left, "open"); reason = "open"; }
 
-  const exit = proceeds / qty; // average exit price
-  const charges = ((sig.entry * qty + proceeds) * p.chargesPct) / 100 / 2;
-  const pnl = proceeds - sig.entry * qty - charges;
+  // proceeds / entry are negative for shorts (mirrored); charges use real (absolute) values.
+  const exit = Math.abs(proceeds / qty); // average exit price
+  const notional = absEntry * qty;
+  const charges = ((notional + Math.abs(proceeds)) * p.chargesPct) / 100 / 2;
+  let fundingPaid = 0;
+  if (funding) for (let k = i + 1; k <= j; k++) fundingPaid += (funding.get(candles[k].date) ?? 0) * notional * (short ? -1 : 1);
+  const pnl = proceeds - sig.entry * qty - charges - fundingPaid;
   return {
     entryIdx: i,
     exitIdx: j,
     riskPct: sig.riskPct,
     trade: {
-      symbol, entryDate: sig.date, entry: sig.entry, stopLoss: sig.stopLoss, target: sig.target, qty,
+      symbol, entryDate: sig.date, entry: absEntry, stopLoss: absStop, target: absTarget, qty,
       exitDate: candles[j].date, exit, reason, bars: j - i, pnl,
-      pnlPct: (pnl / (sig.entry * qty)) * 100,
+      pnlPct: (pnl / notional) * 100,
       r: pnl / (risk * qty),
+      ...(short ? { side: "short" as const } : {}),
+      ...(funding ? { funding: fundingPaid } : {}),
+      legs,
     },
   };
 }
 
-/** Every signal in [from, to] resolved as if taken. */
-export function candidatesFor(symbol: string, candles: Candle[], signals: (Signal | null)[], p: ExecParams, from: string, to: string): Candidate[] {
+/**
+ * Every signal in [from, to] resolved as if taken. `p.direction` picks sides (1 long, −1 short, 0 both).
+ * `funding` (optional): date → summed funding rate that day, for perpetual futures.
+ */
+export function candidatesFor(
+  symbol: string, candles: Candle[], signals: (Signal | null)[], p: ExecParams, from: string, to: string,
+  funding?: Map<string, number>,
+): Candidate[] {
   const out: Candidate[] = [];
   const runner = (p.bookPct ?? 100) < 100;
   const ind: TrailSeries = {
@@ -216,9 +325,11 @@ export function candidatesFor(symbol: string, candles: Candle[], signals: (Signa
     ema: runner && p.trailEma > 0 ? ema(candles.map((c) => c.close), p.trailEma) : null,
   };
   const ep = { ...p, bookPct: p.bookPct ?? 100, lockR: p.lockR ?? 0, trailAtr: p.trailAtr ?? 0, trailEma: p.trailEma ?? 0 };
+  const dir = p.direction ?? 1;
   for (const s of signals) {
     if (!s || s.date < from || s.date > to) continue;
-    const c = resolve(symbol, candles, s, ep, ind);
+    if ((dir === 1 && isShort(s)) || (dir === -1 && !isShort(s))) continue;
+    const c = resolve(symbol, candles, s, ep, ind, funding);
     if (c) out.push(c);
   }
   return out;
@@ -246,7 +357,7 @@ export function runPortfolio(candidates: Candidate[], p: ExecParams): { trades: 
     if (c.entryIdx <= (cooldownUntil.get(t.symbol) ?? -1)) { skip("cooldown"); continue; }
     open = open.filter((o) => o.exit > t.entryDate);
     if (p.maxOpenPositions > 0 && open.length >= p.maxOpenPositions) { skip("max-positions"); continue; }
-    const value = t.entry * t.qty;
+    const value = (t.entry * t.qty) / (p.leverage > 1 ? p.leverage : 1); // margin locked by this position
     if (p.maxCapital > 0 && open.reduce((a, o) => a + o.value, 0) + value > p.maxCapital) { skip("no-capital"); continue; }
 
     trades.push(t);

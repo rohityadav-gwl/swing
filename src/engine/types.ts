@@ -18,16 +18,20 @@ export interface ParamDef {
   hint?: string;
   /** UI grouping, e.g. "Setup", "Risk", "Sideways protection" */
   group?: string;
+  /** Show as buttons instead of a number box */
+  choices?: { value: number; label: string }[];
 }
 
 /** A long entry produced by a strategy on bar `index` (entry at that bar's close). */
 export interface Signal {
+  /** "short": profit when price falls; stop above entry, target below. Default long. */
+  side?: "long" | "short";
   index: number;
   date: string;
   entry: number;
   stopLoss: number;
   target: number;
-  /** (entry - SL) / entry, in % */
+  /** |entry − SL| / entry, in % */
   riskPct: number;
 }
 

@@ -2,6 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { indexConstituents } from "@/db/schema";
+import { CRYPTO_UNIVERSE } from "./crypto";
 import { getIndex } from "./indices";
 import type { Constituent } from "./types";
 
@@ -35,6 +36,7 @@ async function download(code: string): Promise<Constituent[]> {
 
 /** Constituents of an NSE index, cached for 24h (DB when available, else memory). */
 export async function getConstituents(code: string): Promise<Constituent[]> {
+  if (code === "CRYPTO") return CRYPTO_UNIVERSE; // fixed list, not an NSE index
   const mem = memory.get(code);
   if (mem && Date.now() - mem.at < TTL_MS) return mem.rows;
 

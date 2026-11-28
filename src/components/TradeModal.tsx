@@ -6,6 +6,7 @@ import { inr, num } from "@/lib/format";
 import { Modal } from "./ui/Modal";
 import { useToast } from "./ui/Toast";
 import { positionQty } from "@/engine/execution";
+import { deliveryCharges } from "@/lib/charges";
 
 export interface TradeDraft {
   symbol: string;
@@ -129,8 +130,8 @@ function TradeForm({ draft, onClose, onDone, defaultCapital, defaultRisk }: { dr
 
       <div className="grid grid-cols-4 gap-2 rounded-xl bg-slate-50 p-3 text-center dark:bg-slate-800/50">
         <Mini label="Position value" value={inr(qty * entry)} />
-        <Mini label="Risk" value={inr(Math.max(0, risk) * qty)} cls="text-rose-600" />
-        <Mini label="Reward" value={inr(Math.max(0, target - entry) * qty)} cls="text-emerald-600" />
+        <Mini label="Risk (+ charges)" value={inr(Math.max(0, risk) * qty + (qty > 0 && stopLoss > 0 ? deliveryCharges(qty, entry, stopLoss).total : 0))} cls="text-rose-600" />
+        <Mini label="Reward (− charges)" value={inr(Math.max(0, target - entry) * qty - (qty > 0 && target > 0 ? deliveryCharges(qty, entry, target).total : 0))} cls="text-emerald-600" />
         <Mini label="Risk : Reward" value={rr > 0 ? `1 : ${num(rr, 1)}` : "-"} />
       </div>
 

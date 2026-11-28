@@ -14,7 +14,16 @@ export interface ChartTrade {
   stopLoss: number;
   target: number;
   label?: string;
+  side?: "long" | "short";
+  /** Exit steps (half at target, rest trailed, …); drawn as exit markers */
+  legs?: { date: string; why: string }[];
+  reason?: string;
 }
+
+const EXIT_TEXT: Record<string, string> = {
+  target: "½ target", "gap-target": "½ target", stop: "SL", "gap-stop": "SL", "breakeven-stop": "Exit (BE)",
+  "trail-ema": "Exit (EMA)", "trail-atr": "Exit (trail)", time: "Exit (time)", liquidated: "Liquidated", open: "",
+};
 
 const isDark = () => typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
 
@@ -61,8 +70,21 @@ export function PriceChart({
 
     const markers: SeriesMarker<Time>[] = [];
     for (const t of trades) {
-      markers.push({ time: t.entryDate, position: "belowBar", color: "#2563eb", shape: "arrowUp", text: t.label ?? "Buy" });
-      if (t.exitDate) markers.push({ time: t.exitDate, position: "aboveBar", color: "#64748b", shape: "arrowDown", text: "Exit" });
+      const short = t.side === "short";
+      markers.push(
+        short
+          ? { time: t.entryDate, position: "aboveBar", color: "#e11d48", shape: "arrowDown", text: t.label ?? "Short" }
+          : { time: t.entryDate, position: "belowBar", color: "#059669", shape: "arrowUp", text: t.label ?? "Buy" },
+      );
+      if (t.legs?.length) {
+        const full = t.legs.length === 1;
+        for (const l of t.legs) {
+          if (l.why === "open") continue;
+          const text = full && (l.why === "target" || l.why === "gap-target") ? "Target" : EXIT_TEXT[l.why] ?? "Exit";
+          const bad = l.why === "stop" || l.why === "gap-stop" || l.why === "liquidated";
+          markers.push({ time: l.date, position: short ? "belowBar" : "aboveBar", color: bad ? "#f43f5e" : "#64748b", shape: "square", text });
+        }
+      } else if (t.exitDate) markers.push({ time: t.exitDate, position: short ? "belowBar" : "aboveBar", color: "#64748b", shape: "square", text: "Exit" });
     }
     for (const s of skipped) markers.push({ time: s.date, position: "belowBar", color: "#94a3b8", shape: "circle", text: s.label });
     markers.sort((a, b) => String(a.time).localeCompare(String(b.time)));

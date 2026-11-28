@@ -1,0 +1,122 @@
+
+████ 1d candles ████
+variant                             IS                      │ OOS                     │ HOLD                    │ BTC+ETH+gold 2018→: $/yr  maxDD  cost/trade
+Donchian 20 · long · 1:2 fixed         47  51%  0.422R    │    75  49%  0.364R    │   180  47%  0.354R    │     53    115  0.11R  ✅
+Donchian 20 · long · ½ 1:2 + trail     34  50%  0.633R    │    51  51%  0.575R    │   147  48%  0.587R    │     57     99  0.20R  ✅
+Donchian 20 · both · 1:2 fixed         62  48%  0.392R    │   101  48%  0.358R    │   268  43%  0.240R    │     68     92  0.05R  ✅
+Donchian 20 · both · ½ 1:2 + trail     49  47%  0.554R    │    78  47%  0.462R    │   239  43%  0.378R    │     71     90  0.08R  ✅
+Donchian 55 · long · 1:2 fixed         26  46%  0.299R    │    48  56%  0.562R    │    82  39%  0.127R    │     39     78  0.11R  ✅
+Donchian 55 · long · ½ 1:2 + trail     21  38%  0.189R    │    34  59%  0.606R    │    67  42%  0.337R    │     28     76  0.18R  ✅
+Donchian 55 · both · 1:2 fixed         32  47%  0.366R    │    65  52%  0.488R    │   126  38%  0.105R    │     48     76  0.07R  ✅
+Donchian 55 · both · ½ 1:2 + trail     27  41%  0.340R    │    51  53%  0.500R    │   111  40%  0.233R    │     39     77  0.11R  ✅
+SMA50 bounce · long · 1:2 fixed        18  33% -0.121R    │    48  40%  0.056R    │   137  38%  0.098R    │      1     88  0.13R
+SMA50 bounce · long · ½ 1:2 + trail    18  33%  0.026R    │    46  39%  0.422R    │   135  37%  0.246R    │     22     76  0.18R  ✅
+SMA50 bounce · both · 1:2 fixed        36  31% -0.111R    │    74  36%  0.025R    │   202  33% -0.053R    │     -3    149  0.05R
+SMA50 bounce · both · ½ 1:2 + trail    36  31% -0.030R    │    72  36%  0.226R    │   201  32%  0.059R    │     11    125  0.08R
+Breakout retest 20 · long · 1:2 fixed   46  43%  0.189R    │    77  42%  0.143R    │   219  40%  0.143R    │     22    111  0.11R  ✅
+Breakout retest 20 · long · ½ 1:2 + trail   34  44%  0.751R    │    55  42%  0.275R    │   180  42%  0.334R    │     46    105  0.20R  ✅
+Breakout retest 20 · both · 1:2 fixed   66  39%  0.121R    │   110  44%  0.228R    │   347  39%  0.131R    │     36    119  0.05R  ✅
+Breakout retest 20 · both · ½ 1:2 + trail   54  39%  0.509R    │    88  44%  0.323R    │   309  40%  0.247R    │     61    115  0.10R  ✅
+
+████ 12h candles ████
+variant                             IS                      │ OOS                     │ HOLD                    │ BTC+ETH+gold 2018→: $/yr  maxDD  cost/trade
+Donchian 20 · long · 1:2 fixed        115  47%  0.295R    │   131  44%  0.207R    │   608  42%  0.199R    │     68    180  0.11R  ✅
+Donchian 20 · long · ½ 1:2 + trail     74  46%  0.492R    │   101  41%  0.261R    │   482  41%  0.392R    │     70    138  0.16R  ✅
+Donchian 20 · both · 1:2 fixed        172  42%  0.217R    │   188  38%  0.065R    │   948  40%  0.160R    │     57    210  0.05R  ✅
+Donchian 20 · both · ½ 1:2 + trail    131  40%  0.313R    │   166  34%  0.058R    │   830  40%  0.270R    │     55    208  0.07R  ✅
+Donchian 55 · long · 1:2 fixed         85  51%  0.423R    │    90  44%  0.233R    │   354  40%  0.166R    │     64     74  0.10R  ✅
+Donchian 55 · long · ½ 1:2 + trail     60  52%  0.513R    │    70  41%  0.168R    │   294  41%  0.307R    │     48     71  0.13R  ✅
+Donchian 55 · both · 1:2 fixed        109  50%  0.422R    │   131  44%  0.231R    │   536  41%  0.189R    │     85     90  0.04R  ✅
+Donchian 55 · both · ½ 1:2 + trail     85  49%  0.486R    │   112  41%  0.183R    │   477  42%  0.287R    │     69     90  0.06R  ✅
+SMA50 bounce · long · 1:2 fixed        60  45%  0.230R    │    91  33% -0.126R    │   404  39%  0.114R    │      3    139  0.12R
+SMA50 bounce · long · ½ 1:2 + trail    59  44%  0.423R    │    88  34% -0.016R    │   399  38%  0.299R    │     26    126  0.17R
+SMA50 bounce · both · 1:2 fixed       110  42%  0.229R    │   148  36%  0.021R    │   700  38%  0.097R    │     34    150  0.04R  ✅
+SMA50 bounce · both · ½ 1:2 + trail   110  42%  0.303R    │   146  36%  0.082R    │   695  37%  0.207R    │     53    157  0.07R  ✅
+Breakout retest 20 · long · 1:2 fixed  118  42%  0.173R    │   121  40%  0.089R    │   683  37%  0.058R    │     35    132  0.10R  ✅
+Breakout retest 20 · long · ½ 1:2 + trail   83  43%  0.403R    │    97  36%  0.223R    │   530  37%  0.231R    │     62    143  0.16R  ✅
+Breakout retest 20 · both · 1:2 fixed  182  40%  0.156R    │   183  38%  0.088R    │  1092  38%  0.104R    │     48    158  0.05R  ✅
+Breakout retest 20 · both · ½ 1:2 + trail  147  40%  0.305R    │   163  36%  0.148R    │   943  38%  0.224R    │     69    199  0.08R  ✅
+
+████ 4h candles ████
+variant                             IS                      │ OOS                     │ HOLD                    │ BTC+ETH+gold 2018→: $/yr  maxDD  cost/trade
+Donchian 20 · long · 1:2 fixed        265  45%  0.266R    │   264  45%  0.239R    │  1884  40%  0.141R    │    150    124  0.10R  ✅
+Donchian 20 · long · ½ 1:2 + trail    175  47%  0.355R    │   189  42%  0.376R    │  1431  39%  0.253R    │    149    138  0.13R  ✅
+Donchian 20 · both · 1:2 fixed        479  41%  0.179R    │   422  40%  0.134R    │  3146  39%  0.145R    │    155    262  0.06R  ✅
+Donchian 20 · both · ½ 1:2 + trail    390  41%  0.206R    │   347  38%  0.197R    │  2713  39%  0.203R    │    159    273  0.07R  ✅
+Donchian 55 · long · 1:2 fixed        197  46%  0.275R    │   211  41%  0.123R    │  1290  39%  0.127R    │     90    145  0.10R  ✅
+Donchian 55 · long · ½ 1:2 + trail    125  46%  0.394R    │   152  41%  0.208R    │   976  39%  0.221R    │     91    116  0.13R  ✅
+Donchian 55 · both · 1:2 fixed        336  42%  0.209R    │   326  37%  0.028R    │  2140  38%  0.107R    │     89    269  0.06R  ✅
+Donchian 55 · both · ½ 1:2 + trail    265  41%  0.249R    │   268  35%  0.051R    │  1831  38%  0.158R    │     92    226  0.07R  ✅
+SMA50 bounce · long · 1:2 fixed       207  34% -0.078R    │   294  35% -0.060R    │  1445  36%  0.030R    │    -38    358  0.12R
+SMA50 bounce · long · ½ 1:2 + trail   206  34%  0.004R    │   283  35%  0.038R    │  1428  36%  0.135R    │     13    215  0.14R  ✅
+SMA50 bounce · both · 1:2 fixed       409  36%  0.026R    │   458  34% -0.052R    │  2650  35%  0.016R    │    -13    445  0.07R
+SMA50 bounce · both · ½ 1:2 + trail   405  36%  0.073R    │   448  34%  0.023R    │  2637  35%  0.074R    │     47    252  0.08R  ✅
+Breakout retest 20 · long · 1:2 fixed  259  43%  0.184R    │   277  40%  0.108R    │  2014  37%  0.046R    │     87    218  0.10R  ✅
+Breakout retest 20 · long · ½ 1:2 + trail  184  41%  0.283R    │   219  43%  0.298R    │  1518  36%  0.157R    │    132    202  0.14R  ✅
+Breakout retest 20 · both · 1:2 fixed  482  39%  0.108R    │   442  39%  0.105R    │  3471  37%  0.053R    │    109    301  0.07R  ✅
+Breakout retest 20 · both · ½ 1:2 + trail  407  37%  0.141R    │   392  40%  0.195R    │  2982  36%  0.111R    │    150    271  0.08R  ✅
+
+████ 1h candles ████
+variant                             IS                      │ OOS                     │ HOLD                    │ BTC+ETH+gold 2018→: $/yr  maxDD  cost/trade
+Donchian 20 · long · 1:2 fixed        741  39%  0.059R    │   856  37% -0.029R    │  6587  36%  0.003R    │     27    688  0.12R
+Donchian 20 · long · ½ 1:2 + trail    570  36%  0.042R    │   735  34% -0.066R    │  5058  36%  0.044R    │    -26    839  0.14R
+Donchian 20 · both · 1:2 fixed       1375  38%  0.064R    │  1345  36% -0.035R    │ 11383  36%  0.025R    │     57   1013  0.09R
+Donchian 20 · both · ½ 1:2 + trail   1208  36%  0.054R    │  1225  34% -0.050R    │  9885  36%  0.048R    │     13   1197  0.10R
+Donchian 55 · long · 1:2 fixed        517  38%  0.060R    │   582  38%  0.019R    │  4416  35% -0.017R    │     47    618  0.11R
+Donchian 55 · long · ½ 1:2 + trail    386  36%  0.055R    │   457  36%  0.024R    │  3301  34%  0.008R    │     35    621  0.12R  ✅
+Donchian 55 · both · 1:2 fixed        981  36%  0.028R    │   949  37%  0.010R    │  7546  36%  0.025R    │     40    959  0.08R  ✅
+Donchian 55 · both · ½ 1:2 + trail    852  35%  0.021R    │   825  36%  0.012R    │  6446  36%  0.046R    │     31    948  0.08R  ✅
+SMA50 bounce · long · 1:2 fixed       800  36% -0.060R    │  1039  36% -0.103R    │  6451  34% -0.055R    │   -160   1663  0.16R
+SMA50 bounce · long · ½ 1:2 + trail   788  34% -0.013R    │   992  34% -0.052R    │  6302  34% -0.007R    │    -60   1553  0.17R
+SMA50 bounce · both · 1:2 fixed      1634  36% -0.008R    │  1672  36% -0.069R    │ 11820  36%  0.002R    │   -125   2199  0.13R
+SMA50 bounce · both · ½ 1:2 + trail  1627  36%  0.015R    │  1630  35% -0.041R    │ 11678  36%  0.031R    │    -34   2014  0.13R
+Breakout retest 20 · long · 1:2 fixed  745  36% -0.013R    │   927  37% -0.053R    │  6705  35% -0.016R    │    -61   1026  0.14R
+Breakout retest 20 · long · ½ 1:2 + trail  569  34%  0.011R    │   710  37% -0.013R    │  5046  35%  0.015R    │     -0    759  0.16R
+Breakout retest 20 · both · 1:2 fixed 1537  36% -0.005R    │  1469  37% -0.041R    │ 11910  36% -0.002R    │    -69   1691  0.11R
+Breakout retest 20 · both · ½ 1:2 + trail 1361  35%  0.006R    │  1252  36% -0.015R    │ 10257  35%  0.018R    │     -7   1214  0.12R
+
+━━━ ROBUST VARIANTS (avg R > 0 in all three tests) ━━━
+1d   Donchian 20 · long · 1:2 fixed       $53/yr · maxDD $115 · 122 trades (14/yr) · win 50% · worst-test 0.354R · costs 0.11R/trade
+1d   Donchian 20 · long · ½ 1:2 + trail   $57/yr · maxDD $99 · 85 trades (10/yr) · win 51% · worst-test 0.575R · costs 0.20R/trade
+1d   Donchian 20 · both · 1:2 fixed       $68/yr · maxDD $92 · 163 trades (18/yr) · win 48% · worst-test 0.240R · costs 0.05R/trade
+1d   Donchian 20 · both · ½ 1:2 + trail   $71/yr · maxDD $90 · 127 trades (14/yr) · win 47% · worst-test 0.378R · costs 0.08R/trade
+1d   Donchian 55 · long · 1:2 fixed       $39/yr · maxDD $78 · 74 trades (8/yr) · win 53% · worst-test 0.127R · costs 0.11R/trade
+1d   Donchian 55 · long · ½ 1:2 + trail   $28/yr · maxDD $76 · 55 trades (6/yr) · win 51% · worst-test 0.189R · costs 0.18R/trade
+1d   Donchian 55 · both · 1:2 fixed       $48/yr · maxDD $76 · 97 trades (11/yr) · win 51% · worst-test 0.105R · costs 0.07R/trade
+1d   Donchian 55 · both · ½ 1:2 + trail   $39/yr · maxDD $77 · 78 trades (9/yr) · win 49% · worst-test 0.233R · costs 0.11R/trade
+1d   SMA50 bounce · long · ½ 1:2 + trail  $22/yr · maxDD $76 · 64 trades (7/yr) · win 38% · worst-test 0.026R · costs 0.18R/trade
+1d   Breakout retest 20 · long · 1:2 fixed $22/yr · maxDD $111 · 123 trades (14/yr) · win 42% · worst-test 0.143R · costs 0.11R/trade
+1d   Breakout retest 20 · long · ½ 1:2 + trail $46/yr · maxDD $105 · 89 trades (10/yr) · win 43% · worst-test 0.275R · costs 0.20R/trade
+1d   Breakout retest 20 · both · 1:2 fixed $36/yr · maxDD $119 · 174 trades (20/yr) · win 42% · worst-test 0.121R · costs 0.05R/trade
+1d   Breakout retest 20 · both · ½ 1:2 + trail $61/yr · maxDD $115 · 141 trades (16/yr) · win 42% · worst-test 0.247R · costs 0.10R/trade
+12h  Donchian 20 · long · 1:2 fixed       $68/yr · maxDD $180 · 246 trades (28/yr) · win 45% · worst-test 0.199R · costs 0.11R/trade
+12h  Donchian 20 · long · ½ 1:2 + trail   $70/yr · maxDD $138 · 175 trades (20/yr) · win 43% · worst-test 0.261R · costs 0.16R/trade
+12h  Donchian 20 · both · 1:2 fixed       $57/yr · maxDD $210 · 361 trades (41/yr) · win 40% · worst-test 0.065R · costs 0.05R/trade
+12h  Donchian 20 · both · ½ 1:2 + trail   $55/yr · maxDD $208 · 297 trades (33/yr) · win 37% · worst-test 0.058R · costs 0.07R/trade
+12h  Donchian 55 · long · 1:2 fixed       $64/yr · maxDD $74 · 175 trades (20/yr) · win 47% · worst-test 0.166R · costs 0.10R/trade
+12h  Donchian 55 · long · ½ 1:2 + trail   $48/yr · maxDD $71 · 130 trades (15/yr) · win 46% · worst-test 0.168R · costs 0.13R/trade
+12h  Donchian 55 · both · 1:2 fixed       $85/yr · maxDD $90 · 240 trades (27/yr) · win 46% · worst-test 0.189R · costs 0.04R/trade
+12h  Donchian 55 · both · ½ 1:2 + trail   $69/yr · maxDD $90 · 197 trades (22/yr) · win 45% · worst-test 0.183R · costs 0.06R/trade
+12h  SMA50 bounce · both · 1:2 fixed      $34/yr · maxDD $150 · 256 trades (29/yr) · win 39% · worst-test 0.021R · costs 0.04R/trade
+12h  SMA50 bounce · both · ½ 1:2 + trail  $53/yr · maxDD $157 · 254 trades (29/yr) · win 39% · worst-test 0.082R · costs 0.07R/trade
+12h  Breakout retest 20 · long · 1:2 fixed $35/yr · maxDD $132 · 239 trades (27/yr) · win 41% · worst-test 0.058R · costs 0.10R/trade
+12h  Breakout retest 20 · long · ½ 1:2 + trail $62/yr · maxDD $143 · 180 trades (20/yr) · win 39% · worst-test 0.223R · costs 0.16R/trade
+12h  Breakout retest 20 · both · 1:2 fixed $48/yr · maxDD $158 · 364 trades (41/yr) · win 39% · worst-test 0.088R · costs 0.05R/trade
+12h  Breakout retest 20 · both · ½ 1:2 + trail $69/yr · maxDD $199 · 310 trades (35/yr) · win 38% · worst-test 0.148R · costs 0.08R/trade
+4h   Donchian 20 · long · 1:2 fixed       $150/yr · maxDD $124 · 529 trades (59/yr) · win 45% · worst-test 0.141R · costs 0.10R/trade
+4h   Donchian 20 · long · ½ 1:2 + trail   $149/yr · maxDD $138 · 364 trades (41/yr) · win 45% · worst-test 0.253R · costs 0.13R/trade
+4h   Donchian 20 · both · 1:2 fixed       $155/yr · maxDD $262 · 899 trades (101/yr) · win 40% · worst-test 0.134R · costs 0.06R/trade
+4h   Donchian 20 · both · ½ 1:2 + trail   $159/yr · maxDD $273 · 737 trades (83/yr) · win 40% · worst-test 0.197R · costs 0.07R/trade
+4h   Donchian 55 · long · 1:2 fixed       $90/yr · maxDD $145 · 408 trades (46/yr) · win 43% · worst-test 0.123R · costs 0.10R/trade
+4h   Donchian 55 · long · ½ 1:2 + trail   $91/yr · maxDD $116 · 277 trades (31/yr) · win 43% · worst-test 0.208R · costs 0.13R/trade
+4h   Donchian 55 · both · 1:2 fixed       $89/yr · maxDD $269 · 662 trades (74/yr) · win 39% · worst-test 0.028R · costs 0.06R/trade
+4h   Donchian 55 · both · ½ 1:2 + trail   $92/yr · maxDD $226 · 533 trades (60/yr) · win 38% · worst-test 0.051R · costs 0.07R/trade
+4h   SMA50 bounce · long · ½ 1:2 + trail  $13/yr · maxDD $215 · 489 trades (55/yr) · win 35% · worst-test 0.004R · costs 0.14R/trade
+4h   SMA50 bounce · both · ½ 1:2 + trail  $47/yr · maxDD $252 · 851 trades (96/yr) · win 35% · worst-test 0.023R · costs 0.08R/trade
+4h   Breakout retest 20 · long · 1:2 fixed $87/yr · maxDD $218 · 536 trades (60/yr) · win 42% · worst-test 0.046R · costs 0.10R/trade
+4h   Breakout retest 20 · long · ½ 1:2 + trail $132/yr · maxDD $202 · 403 trades (45/yr) · win 42% · worst-test 0.157R · costs 0.14R/trade
+4h   Breakout retest 20 · both · 1:2 fixed $109/yr · maxDD $301 · 923 trades (104/yr) · win 39% · worst-test 0.053R · costs 0.07R/trade
+4h   Breakout retest 20 · both · ½ 1:2 + trail $150/yr · maxDD $271 · 798 trades (90/yr) · win 39% · worst-test 0.111R · costs 0.08R/trade
+1h   Donchian 55 · long · ½ 1:2 + trail   $35/yr · maxDD $621 · 843 trades (95/yr) · win 36% · worst-test 0.008R · costs 0.12R/trade
+1h   Donchian 55 · both · 1:2 fixed       $40/yr · maxDD $959 · 1930 trades (217/yr) · win 37% · worst-test 0.010R · costs 0.08R/trade
+1h   Donchian 55 · both · ½ 1:2 + trail   $31/yr · maxDD $948 · 1677 trades (188/yr) · win 35% · worst-test 0.012R · costs 0.08R/trade

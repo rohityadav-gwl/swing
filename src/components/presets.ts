@@ -16,6 +16,49 @@ export const RULE_PRESETS: { id: string; label: string; hint: string; exec: Para
   { id: "raw", label: "No filters", hint: "Your sizing, but every signal taken with no market or trend filter", exec: { ...MY_PLAN, marketSma: 0, stockSma: 0, cooldownBars: 0 } },
 ];
 
-export function matchPreset(exec: Params): string | null {
-  return RULE_PRESETS.find((p) => Object.entries(p.exec).every(([k, v]) => exec[k] === v))?.id ?? null;
+/**
+ * Your $1,000 crypto plan (scripts/research-crypto.ts): daily 20-day breakout, LONG and SHORT — longs only while
+ * BTC is above its 50-SMA, shorts only while below — book half at 1:2 and trail the rest on the 20-EMA.
+ * Every key the crypto engine uses is set, so switching from stocks never leaves stock settings behind.
+ * Backtest numbers: BTC + ETH + gold, 2018 → 2026-11, $1,000 account.
+ */
+const CRYPTO_PLAN: Params = {
+  capitalPerTrade: 500, maxCapital: 1000, maxOpenPositions: 0, chargesPct: 0.11, maintenanceMarginPct: 0.5, qtyStep: 0.0001,
+  marketSma: 50, stockSma: 0, cooldownBars: 0, direction: 0, bookPct: 50, lockR: 0, trailEma: 20, trailAtr: 0,
+};
+
+export const CRYPTO_PRESETS: typeof RULE_PRESETS = [
+  {
+    id: "crypto-yours",
+    label: "Your crypto rules",
+    hint: "$1,000 · $50 risk per trade · 5× · long when BTC is above its 50-SMA, short when below · half at 1:2, rest trails the 20-EMA. Backtest 2018–26: 163 trades, 43% win, +$2,362, worst fall $552, only 2024 lost (−$93)",
+    exec: { ...CRYPTO_PLAN, riskPerTrade: 50, leverage: 5 },
+  },
+  {
+    id: "crypto-safer",
+    label: "Safer start",
+    hint: "Same rules at $25 risk per trade. Backtest: +$1,177, worst fall $282",
+    exec: { ...CRYPTO_PLAN, riskPerTrade: 25, leverage: 5 },
+  },
+  {
+    id: "crypto-10x",
+    label: "$50 at 10×",
+    hint: "10× skips setups whose stop is beyond the ~9.5% liquidation point, which leaves the cleaner ones. Backtest: 118 trades, 48% win, +$2,911, worst fall $450",
+    exec: { ...CRYPTO_PLAN, riskPerTrade: 50, leverage: 10 },
+  },
+  {
+    id: "crypto-long",
+    label: "Long only",
+    hint: "$50 at 10×, longs only (highest win rate). Backtest: 85 trades, 51% win, +$2,544, worst fall $497, but 2018 and 2022 lost $156 and $433",
+    exec: { ...CRYPTO_PLAN, riskPerTrade: 50, leverage: 10, direction: 1 },
+  },
+];
+
+/** The research strategy for crypto (its defaults are the researched settings). */
+export const CRYPTO_STRATEGY = { id: "donchian-20", params: {} } as const;
+
+export const presetsFor = (crypto: boolean) => (crypto ? CRYPTO_PRESETS : RULE_PRESETS);
+
+export function matchPreset(exec: Params, presets = RULE_PRESETS): string | null {
+  return presets.find((p) => Object.entries(p.exec).every(([k, v]) => exec[k] === v))?.id ?? null;
 }

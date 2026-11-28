@@ -65,3 +65,15 @@ describe("sma-bounce watchlist", () => {
     expect(smaBounce.watch!(near, P)!.chance).toBeGreaterThanOrEqual(smaBounce.watch!(far, P)!.chance);
   });
 });
+
+describe("sma-bounce short mirror", () => {
+  it("falling SMA, rally to it, red close below → short", () => {
+    const c = uptrend(80).map((x) => ({ ...x, open: 300 - x.open, high: 300 - x.low, low: 300 - x.high, close: 300 - x.close })); // downtrend
+    const s = 300 - (uptrend(80).slice(30, 80).reduce((a, x) => a + x.close, 0) / 50);
+    c[79] = { date: day(79), open: s - 0.3, high: s + 0.2, low: s - 2, close: s - 1.5, volume: 1 };
+    const sig = smaBounce.evaluate(c, P).signals.filter(Boolean);
+    expect(sig).toHaveLength(1);
+    expect(sig[0]).toMatchObject({ side: "short" });
+    expect(sig[0]!.stopLoss).toBeGreaterThan(sig[0]!.entry);
+  });
+});

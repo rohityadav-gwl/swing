@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { defaultsOf } from "@/engine/params";
 import { addDays, completedOnly, getCandles, istNow, mapLimit } from "@/lib/candles";
-import { loadMarket } from "@/lib/runner";
+import { loadMarket, marketFor } from "@/lib/runner";
 import { resolveUniverse, universeSchema } from "@/lib/universe";
 import { EXEC_PARAMS, type ExecParams } from "@/engine/execution";
-import { STRATEGIES } from "@/strategies";
+import { strategiesFor } from "@/strategies";
+import { isCryptoSymbol } from "@/lib/crypto";
 import { WATCH_HORIZON } from "@/strategies/helpers";
 
 const bodySchema = universeSchema.extend({
@@ -31,33 +32,44 @@ export async function POST(req: Request) {
     return Response.json({ error: (e as Error).message }, { status: 502 });
   }
 
-  const strategies = STRATEGIES.filter((s) => s.watch);
+  const crypto = universe.length > 0 && universe.every((u) => isCryptoSymbol(u.symbol));
+  const strategies = strategiesFor(crypto).filter((s) => s.watch);
   const from = addDays(istNow().date, -Math.ceil(Math.max(...strategies.map((s) => s.warmupBars(defaultsOf(s.params)))) * 1.6 + 30));
   const errors: { symbol: string; error: string }[] = [];
   const lists = new Map(strategies.map((s) => [s.id, [] as unknown[]]));
+  const exec = defaultsOf(EXEC_PARAMS) as unknown as ExecParams;
+  const mk = marketFor(universe.map((u) => u.symbol));
+  const market = await loadMarket(exec, addDays(istNow().date, -400), false, mk).catch(() => null);
+  // Crypto trades both ways: watch both breakouts and breakdowns. The BTC trend decides which side is tradable now
+  // (longs while BTC is above its SMA, shorts while below); the other side is listed but marked as paused.
+  const side: "long" | "short" = crypto && market?.latest && !market.latest.ok ? "short" : "long";
+  const sides: ("long" | "short")[] = crypto ? ["long", "short"] : ["long"];
 
   await mapLimit(universe, 8, async (u) => {
     try {
-      const candles = completedOnly(await getCandles(u.symbol, from));
+      const candles = completedOnly(await getCandles(u.symbol, from), u.symbol);
       if (candles.length < 2) return;
       const last = candles[candles.length - 1];
       for (const s of strategies) {
-        const w = s.watch!(candles, defaultsOf(s.params));
-        if (w) lists.get(s.id)!.push({ symbol: u.symbol, company: u.company, industry: u.industry, close: last.close, date: last.date, ...w });
+        for (const sd of sides) {
+          const w = s.watch!(candles, defaultsOf(s.params), sd);
+          if (w) lists.get(s.id)!.push({ symbol: u.symbol, company: u.company, industry: u.industry, close: last.close, date: last.date, ...w, allowed: !crypto || !market?.latest || sd === side });
+        }
       }
     } catch (e) {
       errors.push({ symbol: u.symbol, error: (e as Error).message });
     }
   });
 
-  const exec = defaultsOf(EXEC_PARAMS) as unknown as ExecParams;
-  const market = await loadMarket(exec, addDays(istNow().date, -400)).catch(() => null);
 
   return Response.json({
     horizonDays: WATCH_HORIZON,
     scanned: universe.length,
     market: market?.latest ?? null,
     marketSma: exec.marketSma,
+    marketName: mk.name,
+    side,
+    currency: crypto ? "USD" : "INR",
     strategies: strategies.map((s) => ({
       id: s.id,
       name: s.name,

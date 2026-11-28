@@ -58,3 +58,8 @@ export function atr(c: { high: number; low: number; close: number }[], period: n
   const tr = c.map((x, i) => (i ? Math.max(x.high - x.low, Math.abs(x.high - c[i - 1].close), Math.abs(x.low - c[i - 1].close)) : x.high - x.low));
   return sma(tr, period);
 }
+
+/** Lowest value of the `period` bars BEFORE bar i (excludes bar i). */
+export function priorLowest(values: number[], period: number): (number | null)[] {
+  return values.map((_, i) => (i < period ? null : Math.min(...values.slice(i - period, i))));
+}

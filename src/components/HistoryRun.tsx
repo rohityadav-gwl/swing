@@ -39,10 +39,10 @@ export function HistoryRun({ params }: { params: Promise<{ id: string }> }) {
       <div className="card space-y-1">
         <h1 className="text-lg font-semibold">Run #{id}: {run.label}</h1>
         {strategy && <p className="text-xs text-slate-500">{fmt(strategy.params, p)}</p>}
-        <p className="text-xs text-slate-500">{fmt(EXEC_PARAMS, e as unknown as Record<string, number>)} · {run.summary.scanned} stocks</p>
+        <p className="text-xs text-slate-500">{fmt(EXEC_PARAMS, e as unknown as Record<string, number>)} · {run.summary.scanned} {(run.summary as { currency?: string }).currency === "USD" ? "coins" : "stocks"}</p>
       </div>
       <BacktestResults
-        data={{ scanned: run.summary.scanned, summary: run.summary, bySymbol: run.summary.bySymbol, filterCounts: run.summary.filterCounts, benchmark: run.summary.benchmark, trades: run.trades }}
+        data={{ scanned: run.summary.scanned, summary: run.summary, bySymbol: run.summary.bySymbol, filterCounts: run.summary.filterCounts, benchmark: run.summary.benchmark, trades: run.trades, currency: (run.summary as { currency?: "INR" | "USD" }).currency }}
         capitalPerTrade={e.capitalPerTrade ?? 100000}
         riskPerTrade={e.riskPerTrade ?? 0 /* runs saved before risk sizing used fixed capital */}
         chartQuery={q.toString()}

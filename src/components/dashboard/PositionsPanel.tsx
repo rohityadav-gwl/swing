@@ -61,7 +61,7 @@ export function PositionsPanel({
                 <th>Stock</th>
                 <th>Entry</th>
                 <th>{tab === "open" ? "LTP" : "Exit"}</th>
-                <th>P&amp;L</th>
+                <th title="After charges (STT, stamp duty, exchange, SEBI, GST, DP). Open trades: if sold at the current price">P&amp;L (net)</th>
                 {tab === "open" ? <th>SL → Target</th> : <th>Result</th>}
                 <th>Days</th>
                 <th />
@@ -91,6 +91,7 @@ export function PositionsPanel({
                   <td className={pnlClass(p.pnl)}>
                     <div className="font-semibold">{inr(p.pnl)}</div>
                     <div className="text-[11px]">{num(p.pnlPct)}% · {num(p.r, 1)}R</div>
+                    <div className="text-[11px] text-slate-400" title={`Before charges ${inr(p.grossPnl)}`}>charges {inr(p.charges)}</div>
                   </td>
                   {tab === "open"
                     ? <td><RiskBar stop={p.stopLoss} entry={p.entryPrice} target={p.target} price={p.mark} /></td>

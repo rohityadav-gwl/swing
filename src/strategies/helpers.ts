@@ -31,6 +31,18 @@ export function longSignal(c: Candle[], i: number, stopBase: number, p: Params, 
   return { index: i, date: c[i].date, entry, stopLoss, target: entry + p.rr * risk, riskPct: (risk / entry) * 100 };
 }
 
+/** Short entry at bar i's close: stop = (setup high + ATR buffer) × (1 + %); target = entry − rr × risk. */
+export function shortSignal(c: Candle[], i: number, stopBase: number, p: Params, atrs: (number | null)[]): Signal | null {
+  if (p.slAtrMult > 0 && atrs[i] == null) return null;
+  const entry = c[i].close;
+  const stopLoss = (stopBase + p.slAtrMult * (atrs[i] ?? 0)) * (1 + p.slBufferPct / 100);
+  const risk = stopLoss - entry;
+  if (risk <= 0) return null;
+  const target = entry - p.rr * risk;
+  if (target <= 0) return null;
+  return { side: "short", index: i, date: c[i].date, entry, stopLoss, target, riskPct: (risk / entry) * 100 };
+}
+
 /** Plain-English stop description, e.g. "SL 1 ATR below the candle low". */
 export function describeStop(p: Params, what: string): string {
   const parts = [p.slAtrMult > 0 ? `${p.slAtrMult} ATR` : "", p.slBufferPct > 0 ? `${p.slBufferPct}%` : ""].filter(Boolean);

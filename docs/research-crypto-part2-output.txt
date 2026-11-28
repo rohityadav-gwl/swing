@@ -1,0 +1,25 @@
+━━━ PART 2: leverage sensitivity (same $10 risk per trade) ━━━
+Donchian 20 · long · ½ at 1:2 + trail · 1×    IS   51t  51%  0.548R  │ OOS   59t  44%  0.354R  │ HOLD  372t  44%  0.576R
+Donchian 20 · long · ½ at 1:2 + trail · 3×    IS   51t  51%  0.548R  │ OOS   59t  44%  0.354R  │ HOLD  371t  45%  0.601R
+Donchian 20 · long · ½ at 1:2 + trail · 5×    IS   52t  48%  0.458R  │ OOS   59t  44%  0.366R  │ HOLD  359t  44%  0.553R
+Donchian 20 · long · ½ at 1:2 + trail · 10×   IS   34t  50%  0.633R  │ OOS   51t  51%  0.575R  │ HOLD  147t  48%  0.587R
+Donchian 20 · long · 1:2 fixed · 1×           IS   75t  51%  0.384R  │ OOS   79t  47%  0.291R  │ HOLD  543t  46%  0.321R
+Donchian 20 · long · 1:2 fixed · 3×           IS   75t  51%  0.384R  │ OOS   79t  47%  0.291R  │ HOLD  557t  46%  0.319R
+Donchian 20 · long · 1:2 fixed · 5×           IS   76t  46%  0.251R  │ OOS   83t  47%  0.299R  │ HOLD  491t  45%  0.294R
+Donchian 20 · long · 1:2 fixed · 10×          IS   47t  51%  0.422R  │ OOS   75t  49%  0.364R  │ HOLD  180t  47%  0.354R
+Donchian 20 · both · ½ at 1:2 + trail · 1×    IS   49t  41%  0.104R  │ OOS   89t  42%  0.266R  │ HOLD  473t  39%  0.305R
+Donchian 20 · both · ½ at 1:2 + trail · 3×    IS   87t  40%  0.190R  │ OOS   89t  42%  0.266R  │ HOLD  569t  39%  0.307R
+Donchian 20 · both · ½ at 1:2 + trail · 5×    IS   87t  46%  0.375R  │ OOS   91t  42%  0.267R  │ HOLD  608t  40%  0.321R
+Donchian 20 · both · ½ at 1:2 + trail · 10×   IS   49t  47%  0.554R  │ OOS   78t  47%  0.462R  │ HOLD  239t  43%  0.378R
+Donchian 55 · both · ½ at 1:2 + trail · 1×    IS   62t  39%  0.139R  │ OOS   58t  52%  0.423R  │ HOLD  339t  36%  0.263R
+Donchian 55 · both · ½ at 1:2 + trail · 3×    IS   61t  39%  0.158R  │ OOS   58t  52%  0.423R  │ HOLD  399t  35%  0.249R
+Donchian 55 · both · ½ at 1:2 + trail · 5×    IS   58t  40%  0.218R  │ OOS   56t  54%  0.474R  │ HOLD  370t  37%  0.297R
+Donchian 55 · both · ½ at 1:2 + trail · 10×   IS   27t  41%  0.340R  │ OOS   51t  53%  0.500R  │ HOLD  111t  40%  0.233R
+
+━━━ per coin, Donchian 20 · long · ½ at 1:2 + trail, 2018 → today ━━━
+3× BTCUSDT   trades  49 · win 40.8% · avg 0.427R · total 20.9R ($211 at $10 risk) · funding $80 · avg hold 28d
+3× ETHUSDT   trades  40 · win 55.0% · avg 0.606R · total 24.2R ($242 at $10 risk) · funding $57 · avg hold 30d
+3× PAXGUSDT  trades  21 · win 47.6% · avg 0.176R · total 3.7R ($37 at $10 risk) · funding $45 · avg hold 36d
+10× BTCUSDT   trades  38 · win 50.0% · avg 0.786R · total 29.9R ($297 at $10 risk) · funding $68 · avg hold 27d
+10× ETHUSDT   trades  26 · win 53.8% · avg 0.665R · total 17.3R ($173 at $10 risk) · funding $39 · avg hold 26d
+10× PAXGUSDT  trades  21 · win 47.6% · avg 0.176R · total 3.7R ($37 at $10 risk) · funding $45 · avg hold 36d

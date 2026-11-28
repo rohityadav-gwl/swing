@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { yearlyStats, type Summary, type Trade } from "@/engine/execution";
-import { inr, num, pnlClass } from "@/lib/format";
+import { money, num, pnlClass, type Currency } from "@/lib/format";
 import { EquityChart } from "./EquityChart";
+import { TradeSteps } from "./TradeSteps";
+import { ChevronRight } from "lucide-react";
+import { Fragment } from "react";
 import { BenchmarkPanel } from "./BenchmarkPanel";
 import { ConcurrencyCard, useMaxOpenByYear } from "./ConcurrencyCard";
 import type { BenchmarkResult } from "@/engine/benchmark";
@@ -18,13 +21,16 @@ export interface BacktestData {
   filterCounts?: Record<string, number>;
   benchmark?: BenchmarkResult | null;
   errors?: { symbol: string; error: string }[];
+  /** Account currency: INR for NSE stocks, USD for crypto */
+  currency?: Currency;
 }
 
 const FILTER_LABEL: Record<string, string> = {
+  liquidation: "Stop beyond the liquidation price",
   "no-capital": "Not enough capital left",
   "no-base": "No base (recent breakout)",
   "below-stock-sma": "Stock below its long-term SMA",
-  market: "Market filter (NIFTY below SMA)",
+  market: "Market filter (market trend against the trade)",
   "flat-sma": "Flat SMA",
   "not-fresh": "Not a fresh pullback",
   choppy: "Choppy",
@@ -60,13 +66,20 @@ function cagrOf(data: BacktestData): { pct: number; years: number } | null {
 }
 
 const REASON: Record<string, string> = {
-  target: "🎯 Target", stop: "🛑 SL", "gap-stop": "🛑 Gap SL", "gap-target": "🎯 Gap target", trail: "📈 Target + trailed", time: "⏱ Time", open: "• Open",
+  target: "🎯 Target", stop: "🛑 SL", "gap-stop": "🛑 Gap SL", "gap-target": "🎯 Gap target", trail: "📈 Target + trailed", time: "⏱ Time", open: "• Open", liquidated: "💥 Liquidated",
 };
 
 export function BacktestResults({ data, capitalPerTrade, riskPerTrade = 0, chartQuery = "", strategyName = "Strategy" }: { data: BacktestData; capitalPerTrade: number; riskPerTrade?: number; chartQuery?: string; strategyName?: string }) {
+  const inr = (v: number, d?: number) => money(v, data.currency ?? "INR", d); // account currency (name kept for brevity)
+  const usd = data.currency === "USD";
+  // Prices: US digit grouping for crypto; quantities: crypto trades fractions, so round to the 0.0001 step.
+  const px = (n: number) => (usd ? n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 10 ? 4 : 2 }) : num(n));
+  const qty = (n: number) => (usd ? n.toLocaleString("en-US", { maximumFractionDigits: 4 }) : String(n));
   const s = data.summary;
   const [tab, setTab] = useState<"trades" | "symbols">("trades");
   const [sort, setSort] = useState<"date" | "pnl">("date");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const hasRunners = data.trades.some((t) => (t.legs?.length ?? 0) > 1);
   const trades = useMemo(
     () => (sort === "date" ? [...data.trades].reverse() : [...data.trades].sort((a, b) => b.pnl - a.pnl)),
     [data.trades, sort],
@@ -113,11 +126,11 @@ export function BacktestResults({ data, capitalPerTrade, riskPerTrade = 0, chart
         </p>
       )}
 
-      {data.benchmark && <BenchmarkPanel b={data.benchmark} strategyName={strategyName} />}
+      {data.benchmark && <BenchmarkPanel b={data.benchmark} strategyName={strategyName} currency={data.currency} />}
 
       <YearTable data={data} capitalPerTrade={capitalPerTrade} />
 
-      <ConcurrencyCard trades={data.trades} chartQuery={chartQuery} />
+      <ConcurrencyCard trades={data.trades} chartQuery={chartQuery} currency={data.currency} />
 
       <div className="card">
         <h3 className="mb-2 text-sm font-semibold">Cumulative P&amp;L (by exit date)</h3>
@@ -135,31 +148,54 @@ export function BacktestResults({ data, capitalPerTrade, riskPerTrade = 0, chart
             </select>
           )}
         </div>
+        {tab === "trades" && hasRunners && (
+          <div className="mb-3 rounded-lg bg-sky-50 px-3 py-2 text-xs leading-relaxed text-sky-900 dark:bg-sky-500/10 dark:text-sky-200">
+            <b>How &ldquo;Target + trailed&rdquo; works:</b> when price reaches the 1:2 target, <b>half</b> the position is closed there and the stop
+            for the other half moves to your <b>entry price</b> (it can no longer lose). The other half stays open until the first daily candle that
+            closes <b>below the 20-day EMA</b> (for a short: <b>above</b> it), and is closed at that close. &ldquo;Avg exit&rdquo; is the average of both
+            exits. <b>Click any trade</b> to see each step with dates and prices.
+          </div>
+        )}
         <div className="max-h-[600px] overflow-auto">
           {tab === "trades" ? (
             <table className="tbl">
               <thead>
-                <tr><th>Symbol</th><th>Entry date</th><th>Entry</th><th>SL</th><th>Target</th><th>Qty</th><th>Exit date</th><th>Exit</th><th>Result</th><th>Days</th><th>P&amp;L</th><th>R</th></tr>
+                <tr><th>Symbol</th><th>Entry date</th><th>Entry</th><th>SL</th><th>Target</th><th>Qty</th><th>Exit date</th><th title="Average price of all exits (part at target + the rest)">{hasRunners ? "Avg exit" : "Exit"}</th><th>Result</th><th>Days</th><th>P&amp;L</th><th>R</th></tr>
               </thead>
               <tbody>
-                {trades.map((t) => (
-                  <tr key={t.symbol + t.entryDate}>
-                    <td>
-                      <Link className="font-medium text-emerald-600 hover:underline" href={`/chart/${encodeURIComponent(t.symbol)}?${chartQuery}&focus=${t.entryDate}`}>{t.symbol}</Link>
+                {trades.map((t) => {
+                  const key = t.symbol + t.entryDate;
+                  const open = expanded === key;
+                  return (
+                  <Fragment key={key}>
+                  <tr className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40" onClick={() => setExpanded(open ? null : key)} title="Click to see every step of this trade">
+                    <td className="whitespace-nowrap">
+                      <ChevronRight className={`mr-1 inline size-3.5 text-slate-400 transition-transform ${open ? "rotate-90" : ""}`} />
+                      <Link className="font-medium text-emerald-600 hover:underline" onClick={(e) => e.stopPropagation()} href={`/chart/${encodeURIComponent(t.symbol)}?${chartQuery}&focus=${t.entryDate}`}>{t.symbol}</Link>
+                      {t.side === "short" && <span className="badge badge-red ml-1">Short</span>}
                     </td>
                     <td>{t.entryDate}</td>
-                    <td>{num(t.entry)}</td>
-                    <td>{num(t.stopLoss)}</td>
-                    <td>{num(t.target)}</td>
-                    <td>{t.qty}</td>
+                    <td>{px(t.entry)}</td>
+                    <td>{px(t.stopLoss)}</td>
+                    <td>{px(t.target)}</td>
+                    <td>{qty(t.qty)}</td>
                     <td>{t.exitDate}</td>
-                    <td>{num(t.exit)}</td>
+                    <td>{px(t.exit)}</td>
                     <td className="text-xs">{REASON[t.reason]}</td>
                     <td>{t.bars}</td>
                     <td className={pnlClass(t.pnl)}>{inr(t.pnl)}</td>
                     <td className={pnlClass(t.r)}>{num(t.r)}</td>
                   </tr>
-                ))}
+                  {open && (
+                    <tr>
+                      <td colSpan={12} className="bg-slate-50 px-6 py-3 whitespace-normal dark:bg-slate-900/60">
+                        <div className="sticky left-6 max-w-3xl"><TradeSteps t={t} px={px} qty={qty} money={(v) => inr(v)} /></div>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           ) : (
@@ -187,6 +223,7 @@ export function BacktestResults({ data, capitalPerTrade, riskPerTrade = 0, chart
 }
 
 function YearTable({ data, capitalPerTrade }: { data: BacktestData; capitalPerTrade: number }) {
+  const inr = (v: number, d?: number) => money(v, data.currency ?? "INR", d);
   // Older saved runs have no `yearly`; derive it from their trades.
   const rows = useMemo(() => data.summary.yearly ?? yearlyStats(data.trades), [data]);
   const maxOpen = useMaxOpenByYear(data.trades);
@@ -195,18 +232,19 @@ function YearTable({ data, capitalPerTrade }: { data: BacktestData; capitalPerTr
   const total = rows.reduce((a, r) => a + r.pnl, 0);
   const nifty = new Map(data.benchmark?.yearly.map((y) => [y.year, y.indexPct]) ?? []);
   const hasNifty = nifty.size > 0;
+  const benchName = (data.benchmark?.name ?? "NIFTY 50").replace(" (buy & hold)", "");
   const pct = (v: number) => `${v >= 0 ? "+" : ""}${num(v, 1)}%`;
   return (
     <div className="card min-w-0">
       <h3 className="mb-1 text-sm font-semibold">Year by year</h3>
       <p className="mb-3 text-xs text-slate-500">
         Grouped by exit date (when profit or loss is booked). Return % = year P&amp;L ÷ capital ({inr(capital)}).
-        {hasNifty && " NIFTY 50 = index change that calendar year (first and last years are partial)."}
+        {hasNifty && ` ${benchName} = its change that calendar year (first and last years are partial).`}
       </p>
       <div className="overflow-x-auto">
         <table className="tbl">
           <thead>
-            <tr><th>Year</th><th>Trades</th><th title="Most trades open at the same time during the year">Max open</th><th>Target / SL</th><th>Win %</th><th>P&amp;L</th><th>Return %</th>{hasNifty && <><th>NIFTY 50</th><th>vs NIFTY</th></>}<th>Avg / trade</th><th>Avg R</th><th>Profit factor</th><th>Max DD in year</th></tr>
+            <tr><th>Year</th><th>Trades</th><th title="Most trades open at the same time during the year">Max open</th><th>Target / SL</th><th>Win %</th><th>P&amp;L</th><th>Return %</th>{hasNifty && <><th>{benchName}</th><th>vs {benchName}</th></>}<th>Avg / trade</th><th>Avg R</th><th>Profit factor</th><th>Max DD in year</th></tr>
           </thead>
           <tbody>
             {rows.map((r) => (

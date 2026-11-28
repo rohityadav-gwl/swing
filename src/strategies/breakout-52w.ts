@@ -1,6 +1,6 @@
-import { atr, priorHighest, sma, toPoints } from "@/engine/indicators";
+import { atr, priorHighest, priorLowest, sma, toPoints } from "@/engine/indicators";
 import type { Blocked, Candle, Evaluation, Params, Signal } from "@/engine/types";
-import { ATR_PERIOD, chanceFrom, describeStop, longSignal, RISK_PARAMS } from "./helpers";
+import { ATR_PERIOD, chanceFrom, describeStop, longSignal, RISK_PARAMS, shortSignal } from "./helpers";
 import type { Strategy, WatchItem } from "./types";
 
 /** 52-week-high breakout on volume (classic momentum / CAN SLIM style). */
@@ -10,7 +10,8 @@ export const breakout52w: Strategy = {
   describe: (p) =>
     `Close above the highest high of the previous ${p.lookback} days, on volume at least ${p.volMult}× the ${p.volPeriod}-day average, with a green candle. ` +
     (p.minBaseDays > 0 ? `Fresh breakouts only: no trading at the high in the previous ${p.minBaseDays} days (a base). ` : "") +
-    `Entry at the close. ${describeStop(p, "the breakout candle's low")}. Target 1:${p.rr}.`,
+    `Entry at the close. ${describeStop(p, "the breakout candle's low")}. Target 1:${p.rr}. ` +
+    `Short (when shorts are enabled): a red close below the lowest low of the previous ${p.lookback} days on the same volume rule, SL above the candle high.`,
   params: [
     { key: "lookback", label: "Breakout lookback (days)", default: 252, min: 20, max: 500, int: true, group: "Setup" },
     { key: "volPeriod", label: "Volume average (days)", default: 50, min: 5, max: 200, int: true, group: "Setup" },
@@ -24,12 +25,16 @@ export const breakout52w: Strategy = {
     const atrs = atr(c, ATR_PERIOD);
     const highs = c.map((x) => x.high);
     const hh = priorHighest(highs, p.lookback);
+    const ll = priorLowest(c.map((x) => x.low), p.lookback);
     const recent = p.minBaseDays > 0 ? priorHighest(highs, p.minBaseDays) : null;
     const av = sma(c.map((x) => x.volume), p.volPeriod);
     const blocked: Blocked[] = [];
     const signals: (Signal | null)[] = c.map((x, i) => {
       const h = hh[i], v = av[i - 1];
       if (h == null || v == null || i < 1) return null;
+      // Breakdown short (mirror): red close below the prior low on volume. Traded only if the engine allows shorts.
+      const l = ll[i];
+      if (l != null && x.close < l && x.close < x.open && x.volume >= p.volMult * v) return shortSignal(c, i, x.high, p, atrs);
       if (!(x.close > h && x.close > x.open && x.volume >= p.volMult * v)) return null;
       // Fresh breakout: the high must have been set before the last N days (recent highs strictly below it).
       if (recent && recent[i] != null && recent[i]! >= h) {
@@ -38,7 +43,15 @@ export const breakout52w: Strategy = {
       }
       return longSignal(c, i, x.low, p, atrs);
     });
-    return { signals, blocked, overlays: [{ id: "hh", label: `${p.lookback}d high`, color: "#3b82f6", points: toPoints(c.map((x) => x.date), hh) }] };
+    const dates = c.map((x) => x.date);
+    return {
+      signals,
+      blocked,
+      overlays: [
+        { id: "hh", label: `${p.lookback}d high`, color: "#3b82f6", points: toPoints(dates, hh) },
+        { id: "ll", label: `${p.lookback}d low`, color: "#f43f5e", points: toPoints(dates, ll) },
+      ],
+    };
   },
 };
 

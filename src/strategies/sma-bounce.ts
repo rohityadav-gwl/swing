@@ -1,6 +1,6 @@
 import { atr, sma, toPoints } from "@/engine/indicators";
 import type { Blocked, Candle, Evaluation, Params, Signal } from "@/engine/types";
-import { ATR_PERIOD, chanceFrom, describeStop, longSignal, RISK_PARAMS } from "./helpers";
+import { ATR_PERIOD, chanceFrom, describeStop, longSignal, RISK_PARAMS, shortSignal } from "./helpers";
 import type { Strategy, WatchItem } from "./types";
 
 /**
@@ -15,7 +15,8 @@ export const smaBounce: Strategy = {
   describe: (p) =>
     `SMA${p.smaPeriod} is rising (above yesterday's and above its value ${p.risingLookback} bars ago). ` +
     `The candle's low touches the SMA (from ${p.nearPct}% above to ${p.piercePct}% below it), and the candle closes green above the SMA. ` +
-    `Entry at the close. ${describeStop(p, "the candle low")}. Target 1:${p.rr}.`,
+    `Entry at the close. ${describeStop(p, "the candle low")}. Target 1:${p.rr}. ` +
+    `Short (when shorts are enabled): the mirror image. A falling SMA, the high rallies up to it, a red close below it, SL above the candle high.`,
   params: [
     { key: "smaPeriod", label: "SMA period", default: 50, min: 5, max: 400, int: true, group: "Setup" },
     { key: "risingLookback", label: "Rising vs N bars ago", default: 5, min: 1, max: 100, int: true, group: "Setup", hint: "SMA today > yesterday and > N bars ago" },
@@ -73,6 +74,15 @@ function evaluate(candles: Candle[], p: Params): Evaluation {
     if (v == null) continue;
     const c = candles[i];
     const setup = setupAt(candles, s, i, p, atrs);
+    if (!setup) {
+      // Short mirror (no sideways filters; the engine's direction setting decides whether shorts are traded).
+      const sh = shortSetupAt(candles, s, i, p, atrs);
+      if (sh) {
+        signals[i] = sh;
+        armed = false; // a short setup closes below the SMA: same effect on the long "fresh pullback" state
+        continue;
+      }
+    }
 
     if (setup) {
       const reason = filterReason(closes, s, i, p, armed);
@@ -91,6 +101,18 @@ function evaluate(candles: Candle[], p: Params): Evaluation {
     blocked,
     overlays: [{ id: "sma", label: `SMA ${p.smaPeriod}`, color: "#f59e0b", points: toPoints(candles.map((c) => c.date), s) }],
   };
+}
+
+/** Mirror of setupAt: SMA falling, the high rallies to the SMA, red close below it. */
+function shortSetupAt(candles: Candle[], s: (number | null)[], i: number, p: Params, atrs: (number | null)[]): Signal | null {
+  const c = candles[i];
+  const v = s[i], prev = s[i - 1], back = s[i - p.risingLookback];
+  if (v == null || prev == null || back == null) return null;
+  const falling = v < prev && v < back;
+  const red = c.close < c.open;
+  const touched = c.high >= v * (1 - p.nearPct / 100) && c.high <= v * (1 + p.piercePct / 100);
+  if (!(falling && red && c.close < v && touched)) return null;
+  return shortSignal(candles, i, c.high, p, atrs);
 }
 
 function setupAt(candles: Candle[], s: (number | null)[], i: number, p: Params, atrs: (number | null)[]): Signal | null {

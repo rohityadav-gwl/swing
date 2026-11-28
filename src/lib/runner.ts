@@ -1,6 +1,6 @@
 import "server-only";
 import {
-  applyMarketFilter, applyStockTrendFilter, candidatesFor, EXEC_PARAMS, marketOkDates, runPortfolio,
+  applyLeverageFilter, applyMarketFilter, applyStockTrendFilter, candidatesFor, EXEC_PARAMS, marketOkDates, runPortfolio,
   type Candidate, type ExecParams, type Skipped, type Trade,
 } from "@/engine/execution";
 import { parseParams } from "@/engine/params";
@@ -10,6 +10,22 @@ import { getStrategy, type Strategy } from "@/strategies";
 import { addDays, completedOnly, getCandles, hasUnfinishedToday, mapLimit } from "./candles";
 import type { Candle as RawCandle } from "./types";
 import { lastPriceTime } from "./yahoo";
+import { CRYPTO_MARKET_SYMBOL, fetchFundingByDay, hasUnfinishedUtcToday, isCryptoSymbol, withFundingFallback } from "./crypto";
+
+/** Funding history per crypto symbol, cached for 6 hours (Bybit public API). */
+const fundingCache = new Map<string, { at: number; data: Map<string, number> }>();
+async function getFunding(symbol: string): Promise<Map<string, number>> {
+  const hit = fundingCache.get(symbol);
+  if (hit && Date.now() - hit.at < 6 * 3600e3) return hit.data;
+  try {
+    const data = await fetchFundingByDay(symbol, "2017-01-01");
+    fundingCache.set(symbol, { at: Date.now(), data });
+    return data;
+  } catch {
+    // Not cached: a failed download must not pin the default-rate fallback for 6 hours.
+    return hit?.data ?? new Map<string, number>();
+  }
+}
 import type { Constituent } from "./types";
 
 export const MARKET_SYMBOL = "^NSEI";
@@ -39,8 +55,10 @@ export function warmupCalendarDays(run: ResolvedRun) {
 export interface MarketState {
   enabled: boolean;
   okDates: Set<string> | null;
-  /** Latest NIFTY close vs its SMA (for the UI banner) */
+  /** Latest market index close vs its SMA (for the UI banner) */
   latest?: { date: string; close: number; sma: number; ok: boolean };
+  /** "NIFTY 50" or "BTC" */
+  name?: string;
 }
 
 /**
@@ -55,35 +73,54 @@ export const PRECLOSE_VOLUME_SHARE = 0.92;
  *  - live:   includes today's unfinished candle (fresh within 60 s) with its volume projected to a full day
  */
 async function loadCandles(symbol: string, from: string, live: boolean): Promise<{ candles: RawCandle[]; provisional: boolean }> {
-  if (!live) return { candles: completedOnly(await getCandles(symbol, from)), provisional: false };
+  if (!live) return { candles: completedOnly(await getCandles(symbol, from), symbol), provisional: false };
   const rows = await getCandles(symbol, from, { maxAgeMs: 60_000 });
+  // Crypto: the day closes at 00:00 UTC; the unfinished candle is used as-is (no volume projection researched yet).
+  if (isCryptoSymbol(symbol)) return { candles: rows, provisional: hasUnfinishedUtcToday(rows) };
   if (!hasUnfinishedToday(rows)) return { candles: rows, provisional: false };
   const last = rows[rows.length - 1];
   return { candles: [...rows.slice(0, -1), { ...last, volume: last.volume / PRECLOSE_VOLUME_SHARE }], provisional: true };
 }
 
-export async function loadMarket(exec: ExecParams, dataFrom: string, live = false): Promise<MarketState> {
-  if (exec.marketSma <= 0) return { enabled: false, okDates: null };
-  const idx = (await loadCandles(MARKET_SYMBOL, addDays(dataFrom, -Math.ceil(exec.marketSma * 1.6) - 30), live)).candles;
+/** The market whose trend filters entries: NIFTY 50 for stocks, Bitcoin for crypto. */
+export function marketFor(symbols: string[]): { symbol: string; name: string } {
+  return symbols.length && symbols.every(isCryptoSymbol) ? { symbol: CRYPTO_MARKET_SYMBOL, name: "BTC" } : { symbol: MARKET_SYMBOL, name: "NIFTY 50" };
+}
+
+export async function loadMarket(exec: ExecParams, dataFrom: string, live = false, market = { symbol: MARKET_SYMBOL, name: "NIFTY 50" }): Promise<MarketState> {
+  if (exec.marketSma <= 0) return { enabled: false, okDates: null, name: market.name };
+  const idx = (await loadCandles(market.symbol, addDays(dataFrom, -Math.ceil(exec.marketSma * 1.6) - 30), live)).candles;
   const okDates = marketOkDates(idx, exec.marketSma);
   const last = idx.at(-1);
   const tail = idx.slice(-exec.marketSma);
   const latest = last && tail.length === exec.marketSma
     ? { date: last.date, close: last.close, sma: tail.reduce((a, c) => a + c.close, 0) / tail.length, ok: okDates.has(last.date) }
     : undefined;
-  return { enabled: true, okDates, latest };
+  return { enabled: true, okDates, latest, name: market.name };
 }
 
 /** Run the strategy on one symbol's candles, then the engine filters (stock trend, market regime). */
-export function evaluateSymbol(run: ResolvedRun, candles: Candle[], market: MarketState): Evaluation {
+export function evaluateSymbol(run: ResolvedRun, candles: Candle[], market: MarketState): Evaluation & { wrongSide: string[] } {
   let ev = run.strategy.evaluate(candles, run.params);
+  // Drop signals on the side not traded (e.g. shorts with "long only") BEFORE the filters, so they never show up
+  // as blocked setups or in filter counts. Their dates are returned for the chart legend.
+  const dir = run.exec.direction ?? 1;
+  const wrongSide: string[] = [];
+  if (dir !== 0) {
+    const signals = ev.signals.map((s) => {
+      if (s && (dir === 1) === (s.side === "short")) { wrongSide.push(s.date); return null; }
+      return s;
+    });
+    ev = { ...ev, signals };
+  }
   ev = applyStockTrendFilter(ev, candles, run.exec.stockSma);
-  ev = applyMarketFilter(ev, market.okDates, run.exec.marketSma);
+  ev = applyMarketFilter(ev, market.okDates, run.exec.marketSma, market.name);
+  ev = applyLeverageFilter(ev, run.exec);
   if (run.exec.stockSma > 0) {
     const s = sma(candles.map((c) => c.close), run.exec.stockSma);
     ev = { ...ev, overlays: [...ev.overlays, { id: "stock-sma", label: `SMA ${run.exec.stockSma}`, color: "#a855f7", points: toPoints(candles.map((c) => c.date), s) }] };
   }
-  return ev;
+  return { ...ev, wrongSide };
 }
 
 export interface UniverseResult {
@@ -104,7 +141,7 @@ export interface UniverseResult {
 export async function runUniverse(run: ResolvedRun, universe: Constituent[], from: string, to: string, opts: { live?: boolean } = {}): Promise<UniverseResult> {
   const live = !!opts.live;
   const dataFrom = addDays(from, -warmupCalendarDays(run));
-  const market = await loadMarket(run.exec, dataFrom, live);
+  const market = await loadMarket(run.exec, dataFrom, live, marketFor(universe.map((u) => u.symbol)));
   let provisionalCount = 0;
   const industry = new Map(universe.map((u) => [u.symbol, u.industry]));
   const errors: UniverseResult["errors"] = [];
@@ -118,7 +155,8 @@ export async function runUniverse(run: ResolvedRun, universe: Constituent[], fro
       if (provisional) provisionalCount++;
       if (candles.length < 2) return;
       const ev = evaluateSymbol(run, candles, market);
-      candidates.push(...candidatesFor(u.symbol, candles, ev.signals, run.exec, from, to));
+      const funding = isCryptoSymbol(u.symbol) ? withFundingFallback(candles, await getFunding(u.symbol)) : undefined;
+      candidates.push(...candidatesFor(u.symbol, candles, ev.signals, run.exec, from, to, funding));
       for (const b of ev.blocked) if (b.date >= from && b.date <= to) blocked.push({ ...b, symbol: u.symbol, industry: u.industry });
       last.set(u.symbol, { candles });
     } catch (e) {

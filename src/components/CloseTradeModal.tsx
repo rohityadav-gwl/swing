@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { inr, num, pnlClass } from "@/lib/format";
+import { deliveryCharges } from "@/lib/charges";
 import { Modal } from "./ui/Modal";
 import { useToast } from "./ui/Toast";
 
@@ -33,7 +34,8 @@ function CloseForm({ p, onClose, onDone }: { p: ClosablePosition; onClose: () =>
   const [date, setDate] = useState(p.alert?.date ?? today());
   const [saving, setSaving] = useState(false);
   const reason = price <= p.stopLoss ? "stop" : price >= p.target ? "target" : "manual";
-  const pnl = (price - p.entryPrice) * p.qty;
+  const charges = price > 0 ? deliveryCharges(p.qty, p.entryPrice, price).total : 0;
+  const pnl = (price - p.entryPrice) * p.qty - charges; // net of charges
   const initialRisk = (p.entryPrice - (p.initialStopLoss ?? p.stopLoss)) * p.qty;
   const r = initialRisk > 0 ? pnl / initialRisk : 0;
 
@@ -80,6 +82,7 @@ function CloseForm({ p, onClose, onDone }: { p: ClosablePosition; onClose: () =>
       <div className="flex items-center justify-between rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
         <span className="text-sm text-slate-500">Result <span className="badge badge-slate ml-1">{reason}</span></span>
         <span className={`text-lg font-semibold tabular-nums ${pnlClass(pnl)}`}>{inr(pnl)} <span className="text-sm">({num(r)}R)</span></span>
+        <span className="text-xs text-slate-500">after ≈ {inr(charges)} charges (STT, stamp duty, exchange, GST, DP)</span>
       </div>
       <div className="flex justify-end gap-2">
         <button className="btn-secondary" onClick={onClose}>Cancel</button>

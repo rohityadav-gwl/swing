@@ -20,6 +20,11 @@ export interface PositionView {
   notes: string;
   quote: Quote | null;
   mark: number;
+  /** Before charges */
+  grossPnl: number;
+  /** Delivery charges (estimate if sold at the mark for open trades) */
+  charges: number;
+  /** After charges */
   pnl: number;
   pnlPct: number;
   r: number;
@@ -45,6 +50,7 @@ export interface ScanHit {
   lastClose: number;
   barsAgo: number;
   status: string;
+  side?: "long" | "short";
   /** Pre-close scan: today's candle isn't finished, the signal can still change before 15:30 */
   provisional?: boolean;
 }
@@ -52,6 +58,7 @@ export interface ScanHit {
 export interface ScanData {
   scanned: number;
   market: { date: string; close: number; sma: number; ok: boolean } | null;
+  marketName?: string;
   marketSma: number;
   breadth: { above50: number; above200: number; advancers: number; counted: number };
   results: ScanHit[];

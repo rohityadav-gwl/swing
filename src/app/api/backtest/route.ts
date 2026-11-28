@@ -5,7 +5,8 @@ import { completedOnly, getCandles, istNow } from "@/lib/candles";
 import { compareWithIndex } from "@/engine/benchmark";
 import { summarize } from "@/engine/execution";
 import { getIndex } from "@/lib/indices";
-import { MARKET_SYMBOL, resolveRun, runUniverse } from "@/lib/runner";
+import { MARKET_SYMBOL, marketFor, resolveRun, runUniverse } from "@/lib/runner";
+import { isCryptoSymbol } from "@/lib/crypto";
 import { resolveUniverse, runSchema } from "@/lib/universe";
 
 const bodySchema = runSchema.extend({
@@ -49,6 +50,7 @@ export async function POST(req: Request) {
     }, {}),
   ).sort((a, b) => b.pnl - a.pnl);
 
+  const currency = universe.length > 0 && universe.every((u) => isCryptoSymbol(u.symbol)) ? "USD" : "INR";
   const filterCounts: Record<string, number> = {};
   for (const b of res.blocked) filterCounts[b.reason] = (filterCounts[b.reason] ?? 0) + 1;
   for (const s of res.skipped) filterCounts[s.reason] = (filterCounts[s.reason] ?? 0) + 1;
@@ -56,10 +58,12 @@ export async function POST(req: Request) {
   // Benchmark: same capital in NIFTY 50 buy-and-hold over the same dates.
   let benchmark = null;
   try {
-    const nifty = completedOnly(await getCandles(MARKET_SYMBOL, from));
+    const mkt = marketFor(universe.map((u) => u.symbol));
+    const nifty = completedOnly(await getCandles(mkt.symbol, from), mkt.symbol);
     // Your account size when set; otherwise the actual peak value of open positions.
-    const capital = run.exec.maxCapital > 0 ? run.exec.maxCapital : summary.capitalRequired;
-    benchmark = compareWithIndex("NIFTY 50", nifty, trades, capital, from, to);
+    // capitalRequired is peak position VALUE; with leverage only value ÷ leverage is your money (margin).
+    const capital = run.exec.maxCapital > 0 ? run.exec.maxCapital : summary.capitalRequired / Math.max(1, run.exec.leverage ?? 1);
+    benchmark = compareWithIndex(mkt.symbol === MARKET_SYMBOL ? "NIFTY 50" : "Bitcoin (buy & hold)", nifty, trades, capital, from, to);
   } catch {
     /* benchmark is optional */
   }
@@ -73,12 +77,12 @@ export async function POST(req: Request) {
         label,
         strategy: run.strategy.id,
         params: { index, sectors, from, to, params: run.params, exec: run.exec },
-        summary: { ...summary, bySymbol, filterCounts, benchmark, scanned: universe.length },
+        summary: { ...summary, bySymbol, filterCounts, benchmark, scanned: universe.length, currency },
         trades,
       })
       .returning({ id: backtestRuns.id });
     runId = row.id;
   }
 
-  return Response.json({ runId, scanned: universe.length, summary, bySymbol, filterCounts, benchmark, trades, errors: res.errors });
+  return Response.json({ currency, runId, scanned: universe.length, summary, bySymbol, filterCounts, benchmark, trades, errors: res.errors });
 }

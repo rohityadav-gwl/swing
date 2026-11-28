@@ -1,9 +1,9 @@
-export type IndexGroup = "broad" | "sector";
+export type IndexGroup = "broad" | "sector" | "crypto";
 
 export interface IndexDef {
   code: string;
   name: string;
-  /** File name under https://archives.nseindia.com/content/indices/ */
+  /** File name under https://archives.nseindia.com/content/indices/ ("" for fixed lists such as crypto) */
   file: string;
   group: IndexGroup;
 }
@@ -34,8 +34,12 @@ export const INDICES: IndexDef[] = [
   { code: "CONSDUR", name: "NIFTY Consumer Durables", file: "ind_niftyconsumerdurableslist.csv", group: "sector" },
   { code: "INFRA", name: "NIFTY Infrastructure", file: "ind_niftyinfralist.csv", group: "sector" },
   { code: "PSE", name: "NIFTY PSE", file: "ind_niftypselist.csv", group: "sector" },
+
+  { code: "CRYPTO", name: "Crypto: BTC · ETH · Gold coin (USDT perps)", file: "", group: "crypto" },
 ];
 
 export function getIndex(code: string): IndexDef | undefined {
   return INDICES.find((i) => i.code === code);
 }
+
+export const isCryptoIndex = (code: string) => getIndex(code)?.group === "crypto";

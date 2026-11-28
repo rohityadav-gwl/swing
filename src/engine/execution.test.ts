@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { positionQty, applyMarketFilter, applyStockTrendFilter, candidatesFor, EXEC_PARAMS, LEGACY_EXEC, marketOkDates, runPortfolio, summarize, type ExecParams } from "./execution";
+import { positionQty, applyLeverageFilter, applyMarketFilter, applyStockTrendFilter, candidatesFor, EXEC_PARAMS, LEGACY_EXEC, marketOkDates, runPortfolio, summarize, type ExecParams } from "./execution";
 import { defaultsOf } from "./params";
 import type { Candle, Signal } from "./types";
 
@@ -159,6 +159,104 @@ describe("execution", () => {
     const s = summarize([mk("2024-01-01", "2024-01-05", 100, 500), mk("2024-01-03", "2024-01-09", 200, 1000), mk("2024-01-06", "2024-01-08", 50, 100)]);
     expect(s.maxConcurrent).toBe(2);
     expect(s.capitalRequired).toBe(250000); // 50k + 200k on 3–5 Jan
+  });
+
+  describe("shorts, leverage, funding", () => {
+    const shortSig = (i: number, entry = 100, sl = 105, rr = 2): Signal => ({
+      side: "short", index: i, date: day(i), entry, stopLoss: sl, target: entry - rr * (sl - entry), riskPct: ((sl - entry) / entry) * 100,
+    });
+    const at = (n: number, ...sigs: Signal[]) => { const a: (Signal | null)[] = new Array(n).fill(null); sigs.forEach((x) => (a[x.index] = x)); return a; };
+    const SE = { ...E, direction: 0 };
+
+    it("short hits its target below → +2R", () => {
+      const c = flat(10);
+      c[3] = { ...c[3], low: 89 };
+      const [t] = candidatesFor("X", c, at(10, shortSig(1)), SE, day(0), day(99)).map((x) => x.trade);
+      expect(t).toMatchObject({ side: "short", reason: "target", exit: 90 });
+      expect(t.r).toBeCloseTo(2);
+      expect(t.pnl).toBeCloseTo(10 * t.qty);
+    });
+
+    it("short: half at target, the rest trails until a close ABOVE the EMA (mirror of the long rule), legs recorded", () => {
+      // Price falls 100 → 70 and stays low, then bounces to 95 on day 14.
+      const pxAt = (i: number) => (i <= 1 ? 100 : i < 14 ? Math.max(70, 100 - 5 * (i - 1)) : 95);
+      const c = flat(20).map((x, i) => {
+        const o = pxAt(Math.max(0, i - 1)), px = pxAt(i); // open at the previous close
+        return { ...x, open: o, high: Math.max(o, px), low: Math.min(o, px), close: px };
+      });
+      const T = { ...SE, bookPct: 50, lockR: 0, trailEma: 3, qtyStep: 0.0001 };
+      const t = candidatesFor("X", c, at(20, shortSig(1)), T, day(0), day(99))[0].trade;
+      expect(t.reason).toBe("trail");
+      expect(t.legs).toHaveLength(2);
+      expect(t.legs![0]).toMatchObject({ why: "target", price: 90, date: day(3), newStop: 100 });
+      // The runner is NOT closed on the target day (the old bug); it exits when the close crosses back above the EMA.
+      expect(t.legs![1]).toMatchObject({ why: "trail-ema", price: 95, date: day(14) });
+      expect(t.legs![1].ema).toBeLessThan(95);
+    });
+
+    it("long legs: half at target, rest exits on a close below the EMA", () => {
+      const pxAt = (i: number) => (i <= 1 ? 100 : i < 14 ? Math.min(130, 100 + 5 * (i - 1)) : 105);
+      const c = flat(20).map((x, i) => {
+        const o = pxAt(Math.max(0, i - 1)), px = pxAt(i);
+        return { ...x, open: o, high: Math.max(o, px), low: Math.min(o, px), close: px };
+      });
+      const t = candidatesFor("X", c, signalsAt(20, 1), { ...E, bookPct: 50, lockR: 0, trailEma: 3 }, day(0), day(99))[0].trade;
+      expect(t.legs!.map((l) => [l.why, l.price, l.date])).toEqual([["target", 110, day(3)], ["trail-ema", 105, day(14)]]);
+    });
+
+    it("short stopped above → −1R; gap up through the stop exits at the open", () => {
+      const c = flat(10);
+      c[2] = { ...c[2], high: 106 };
+      expect(candidatesFor("X", c, at(10, shortSig(1)), SE, day(0), day(99))[0].trade).toMatchObject({ reason: "stop", exit: 105 });
+      const g = flat(10);
+      g[2] = { ...g[2], open: 110, high: 110, low: 110, close: 110 };
+      const t = candidatesFor("X", g, at(10, shortSig(1)), SE, day(0), day(99))[0].trade;
+      expect(t).toMatchObject({ reason: "gap-stop", exit: 110 });
+      expect(t.r).toBeCloseTo(-2);
+    });
+
+    it("direction filters sides (stocks default: long only)", () => {
+      const c = flat(10);
+      expect(candidatesFor("X", c, at(10, shortSig(1)), E, day(0), day(99))).toHaveLength(0);
+      expect(candidatesFor("X", c, at(10, sig(1)), { ...E, direction: -1 }, day(0), day(99))).toHaveLength(0);
+    });
+
+    it("market filter: longs need the market up, shorts need it down", () => {
+      const up = new Set([day(1), day(2)]);
+      const ev = applyMarketFilter({ signals: at(10, sig(1), shortSig(2)), blocked: [], overlays: [] }, up, 50, "BTC");
+      expect(ev.signals.filter(Boolean).map((x) => x!.index)).toEqual([1]); // short on an up day is blocked
+      const ev2 = applyMarketFilter({ signals: at(10, sig(3), shortSig(1)), blocked: [], overlays: [] }, new Set([day(1)]), 50, "BTC");
+      expect(ev2.blocked.map((b) => b.detail)).toEqual(["BTC above its 50-SMA", "BTC below its 50-SMA"]); // short day 1, long day 3
+    });
+
+    it("fractional quantity and leverage: margin = value ÷ leverage", () => {
+      expect(positionQty(60000, 57000, { riskPerTrade: 10, capitalPerTrade: 500, leverage: 10, qtyStep: 0.0001 })).toBeCloseTo(0.0033);
+      // 1% stop wants 0.0166 BTC (~$1,000) but max margin $50 × 10 = $500 of BTC → capped
+      expect(positionQty(60000, 59400, { riskPerTrade: 10, capitalPerTrade: 50, leverage: 10, qtyStep: 0.0001 })).toBeCloseTo(0.0083);
+    });
+
+    it("stop beyond liquidation is skipped; a gap through liquidation closes at the liquidation price", () => {
+      const L = { ...SE, leverage: 10, maintenanceMarginPct: 0.5, qtyStep: 0.0001 };
+      const wide = { ...sig(1, 100, 88), riskPct: 12 };
+      const ev = applyLeverageFilter({ signals: at(10, wide), blocked: [], overlays: [] }, L);
+      expect(ev.blocked[0].reason).toBe("liquidation");
+      const c = flat(10);
+      c[2] = { ...c[2], open: 80, high: 80, low: 80, close: 80 }; // gap far below a 95 stop and the 90.5 liquidation price
+      const t = candidatesFor("X", c, at(10, sig(1)), L, day(0), day(99))[0].trade;
+      expect(t.reason).toBe("liquidated");
+      expect(t.exit).toBeCloseTo(90.5);
+    });
+
+    it("funding: longs pay positive rates, shorts receive them", () => {
+      const c = flat(10);
+      c[3] = { ...c[3], high: 111 };
+      const f = new Map([[day(2), 0.001], [day(3), 0.001]]);
+      const long = candidatesFor("X", c, at(10, sig(1)), { ...SE, qtyStep: 1 }, day(0), day(99), f)[0].trade;
+      expect(long.funding).toBeCloseTo(0.002 * 100 * long.qty);
+      c[3] = { ...c[3], high: 100, low: 89 };
+      const short = candidatesFor("X", c, at(10, shortSig(1)), SE, day(0), day(99), f)[0].trade;
+      expect(short.funding).toBeCloseTo(-0.002 * 100 * short.qty);
+    });
   });
 
   it("summarize", () => {

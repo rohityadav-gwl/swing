@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { positions } from "@/db/schema";
 import { getCandles, istNow } from "./candles";
+import { deliveryCharges } from "./charges";
 import { getQuotes, type Quote } from "./quotes";
 import type { Candle } from "./types";
 
@@ -12,6 +13,11 @@ export interface PositionView extends PositionRow {
   quote: Quote | null;
   /** Live price for open trades, exit price for closed ones */
   mark: number;
+  /** (mark − entry) × qty, before charges */
+  grossPnl: number;
+  /** Delivery charges (STT, stamp duty, exchange, SEBI, GST, DP). Open trades: estimate if sold at the mark */
+  charges: number;
+  /** Net P&L after charges */
   pnl: number;
   pnlPct: number;
   r: number;
@@ -64,14 +70,18 @@ export async function listPositions(): Promise<PositionView[]> {
     rows.map(async (p) => {
       const quote = quotes[p.symbol] ?? null;
       const mark = p.status === "closed" ? p.exitPrice! : (quote?.price ?? p.entryPrice);
-      const pnl = (mark - p.entryPrice) * p.qty;
+      const grossPnl = (mark - p.entryPrice) * p.qty;
+      const charges = deliveryCharges(p.qty, p.entryPrice, mark).total;
+      const pnl = grossPnl - charges;
       const risk = (p.entryPrice - (p.initialStopLoss ?? p.stopLoss)) * p.qty;
       return {
         ...p,
         quote,
         mark,
+        grossPnl,
+        charges,
         pnl,
-        pnlPct: ((mark - p.entryPrice) / p.entryPrice) * 100,
+        pnlPct: (pnl / (p.entryPrice * p.qty)) * 100,
         r: risk > 0 ? pnl / risk : 0,
         daysHeld: daysBetween(p.entryDate, p.exitDate ?? today),
         alert: p.status === "open" ? await detectAlert(p, quote) : null,

@@ -64,7 +64,8 @@ export async function POST(req: Request) {
       return {
         symbol: t.symbol, company: company.get(t.symbol) ?? t.symbol, industry: t.industry,
         date: t.entryDate, entry: t.entry, stopLoss: t.stopLoss, target: t.target, qty: t.qty,
-        riskPct: ((t.entry - t.stopLoss) / t.entry) * 100,
+        side: t.side ?? "long",
+        riskPct: (Math.abs(t.entry - t.stopLoss) / t.entry) * 100,
         lastClose: lastC.close, lastDate: lastC.date,
         barsAgo: candles.length - 1 - candles.findIndex((c) => c.date === t.entryDate),
         provisional: t.entryDate === provisionalDate,
@@ -96,6 +97,7 @@ export async function POST(req: Request) {
   return Response.json({
     scanned: universe.length,
     market: res.market.latest ?? null,
+    marketName: res.market.name ?? "NIFTY 50",
     marketSma: run.exec.marketSma,
     openPositions,
     breadth: { above50: pct(above50), above200: pct(above200), advancers: pct(advancers), counted },

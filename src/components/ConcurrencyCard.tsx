@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { ColorType, createChart, LineSeries, LineType } from "lightweight-charts";
 import { concurrency } from "@/engine/concurrency";
 import type { Trade } from "@/engine/execution";
-import { inr, num, pnlClass } from "@/lib/format";
+import { money, num, pnlClass, type Currency } from "@/lib/format";
 
 function StepChart({ data, height = 200 }: { data: { date: string; value: number }[]; height?: number }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -30,7 +30,8 @@ function StepChart({ data, height = 200 }: { data: { date: string; value: number
 }
 
 /** Open positions over time: peak (when + which trades), average, 90th percentile, and a step chart. */
-export function ConcurrencyCard({ trades, chartQuery = "" }: { trades: Trade[]; chartQuery?: string }) {
+export function ConcurrencyCard({ trades, chartQuery = "", currency = "INR" }: { trades: Trade[]; chartQuery?: string; currency?: Currency }) {
+  const inr = (v: number) => money(v, currency);
   const c = useMemo(() => concurrency(trades), [trades]);
   if (!c.peak) return null;
   const tile = (label: string, value: string, sub?: string) => (

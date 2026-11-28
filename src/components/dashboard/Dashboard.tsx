@@ -7,8 +7,11 @@ import { getIndex } from "@/lib/indices";
 import { inPreCloseWindow } from "@/lib/session";
 import type { Quote } from "@/lib/quotes";
 import { DEFAULT_STRATEGY_ID } from "@/strategies";
+import { num } from "@/lib/format";
+import { Bitcoin } from "lucide-react";
 import { EquityChart } from "../EquityChart";
-import { matchPreset, RULE_PRESETS } from "../presets";
+import { CRYPTO_PRESETS, CRYPTO_STRATEGY, matchPreset, RULE_PRESETS } from "../presets";
+import { CRYPTO_UNIVERSE } from "../MarketSwitch";
 import { TradeModal, type TradeDraft } from "../TradeModal";
 import type { Universe } from "../UniversePicker";
 import { useApi } from "../ui/useApi";
@@ -112,6 +115,8 @@ export function Dashboard() {
         </div>
       </div>
 
+      <CryptoSection />
+
       <TradeModal
         draft={draft}
         onClose={() => setDraft(null)}
@@ -120,5 +125,59 @@ export function Dashboard() {
         defaultRisk={scanBody.exec.riskPerTrade}
       />
     </div>
+  );
+}
+
+/** Crypto signals + watchlist (BTC · ETH · gold), independent of the stock universe above. */
+function CryptoSection() {
+  const [universe, setUniverse] = useState<Universe>(CRYPTO_UNIVERSE);
+  const [lastBars, setLastBars] = useState(3);
+  const [presetId, setPresetId] = useState(CRYPTO_PRESETS[0].id);
+  const body = useMemo(
+    () => ({
+      ...universe, lastBars, live: false, strategy: CRYPTO_STRATEGY.id, params: CRYPTO_STRATEGY.params,
+      exec: { ...defaultsOf(EXEC_PARAMS), ...CRYPTO_PRESETS.find((p) => p.id === presetId)!.exec },
+    }),
+    [universe, lastBars, presetId],
+  );
+  const scan = useApi<ScanData>("/api/scan", { body, refreshMs: 10 * 60_000 });
+  const m = scan.data?.market;
+  const preset = CRYPTO_PRESETS.find((p) => p.id === presetId)!;
+
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200 pt-5 dark:border-slate-800">
+        <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight"><Bitcoin className="size-5 text-amber-500" />Crypto</h2>
+        <span className="badge badge-green" title="Best strategy from the crypto research: highest and steadiest win rate across all candle sizes and strategies tested">
+          Strategy: 20-day breakout · daily candles
+        </span>
+        <span className="text-sm text-slate-500">
+          {preset.label}: ${preset.exec.riskPerTrade} risk per trade · {preset.exec.leverage}× · {preset.exec.direction === 1 ? "long only" : "long & short"} · results in $ · daily candles close 05:30 IST
+        </span>
+        {m && (
+          <span className={`badge ml-auto ${m.ok ? "badge-green" : "badge-red"}`} title="Longs only while Bitcoin closes above its 50-day SMA, shorts only while below">
+            Bitcoin ${num(m.close, 0)} {m.ok ? "above" : "below"} SMA{scan.data?.marketSma} ${num(m.sma, 0)}: {m.ok ? "longs allowed" : preset.exec.direction === 1 ? "no new longs" : "shorts allowed"}
+          </span>
+        )}
+      </div>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <SignalsPanel
+          crypto
+          universe={universe}
+          setUniverse={setUniverse}
+          lastBars={lastBars}
+          setLastBars={setLastBars}
+          presetId={presetId}
+          setPresetId={setPresetId}
+          scan={scan.data}
+          loading={scan.loading}
+          error={scan.error}
+          reload={scan.reload}
+          quotes={{}}
+          openSymbols={new Set()}
+        />
+        <WatchlistPanel universe={universe} />
+      </div>
+    </section>
   );
 }

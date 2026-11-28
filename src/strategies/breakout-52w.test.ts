@@ -50,3 +50,14 @@ describe("breakout-52w watchlist", () => {
     expect(breakout52w.watch!(c, P)).toBeNull();
   });
 });
+
+describe("breakout-52w breakdown short", () => {
+  it("red close below the prior low on volume → short with SL above the high", () => {
+    const c = base(30);
+    c[29] = { date: day(29), open: 99, high: 99.5, low: 96, close: 97, volume: 2000 };
+    const [s] = breakout52w.evaluate(c, P).signals.filter(Boolean);
+    expect(s).toMatchObject({ side: "short", entry: 97 });
+    expect(s!.stopLoss).toBeCloseTo(99.5 * 1.01);
+    expect(s!.target).toBeCloseTo(97 - 2 * (99.5 * 1.01 - 97));
+  });
+});

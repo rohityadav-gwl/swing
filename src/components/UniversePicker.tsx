@@ -14,6 +14,7 @@ const QUICK = ["NIFTY50", "NIFTY100", "NIFTY200", "NIFTY500"];
 
 /** Index quick-chips + full index list + sector (industry) multi-select with counts. */
 export function UniversePicker({ value, onChange, compact = false }: { value: Universe; onChange: (u: Universe) => void; compact?: boolean }) {
+  const crypto = value.index === "CRYPTO";
   const [loaded, setLoaded] = useState<{ index: string; sectors: { name: string; count: number }[]; total: number; error: string | null } | null>(null);
 
   useEffect(() => {
@@ -42,9 +43,39 @@ export function UniversePicker({ value, onChange, compact = false }: { value: Un
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <span className="label mb-0 flex items-center gap-1"><Layers className="size-3.5" /> Universe</span>
-        <span className="text-xs text-slate-400">{loading ? "…" : `${selectedCount} stocks`}</span>
+        <span className="label mb-0 flex items-center gap-1"><Layers className="size-3.5" /> {crypto ? "Coins" : "Universe"}</span>
+        <span className="text-xs text-slate-400">{loading ? "…" : `${selectedCount} ${crypto ? (selectedCount === 1 ? "coin" : "coins") : "stocks"}`}</span>
       </div>
+      {crypto ? (
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap gap-1.5">
+            {loading && Array.from({ length: 3 }, (_, i) => <span key={i} className="h-7 w-24 animate-pulse rounded-full bg-slate-100 dark:bg-slate-800" />)}
+            {sectors.map((s) => {
+              const on = !value.sectors.length || value.sectors.includes(s.name);
+              // Empty selection = all coins. Clicking a coin while all are on selects only the others.
+              const next = () => {
+                const current = value.sectors.length ? value.sectors : sectors.map((x) => x.name);
+                const out = current.includes(s.name) ? current.filter((x) => x !== s.name) : [...current, s.name];
+                onChange({ ...value, sectors: out.length === sectors.length ? [] : out.length ? out : current });
+              };
+              return (
+                <button
+                  key={s.name}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={next}
+                  className={`chip px-3 py-1 text-sm ${on ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 text-slate-500 hover:border-emerald-500 dark:border-slate-700 dark:text-slate-400"}`}
+                >
+                  {s.name}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-slate-400">USDT perpetual futures. Gold coin = PAXG (same as XAUT: 1 coin = 1 oz gold). Click to include or leave out a coin.</p>
+          {loaded?.error && !loading && <p className="text-xs text-rose-600">{loaded.error}</p>}
+        </div>
+      ) : (
+      <>
       <div className="flex flex-wrap items-center gap-2">
         <Segmented
           size="xs"
@@ -90,6 +121,8 @@ export function UniversePicker({ value, onChange, compact = false }: { value: Un
             })}
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

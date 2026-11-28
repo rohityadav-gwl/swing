@@ -11,6 +11,8 @@ export interface WatchItem {
   level: number;
   /** Plain-English trigger condition */
   trigger: string;
+  /** Which side the setup is for (default long) */
+  side?: "long" | "short";
 }
 
 /**
@@ -34,5 +36,5 @@ export interface Strategy {
    * Optional watchlist support: is the LAST candle close to an entry (but not a signal yet)?
    * Return null when the setup structure is not in place.
    */
-  watch?(candles: Candle[], p: Params): WatchItem | null;
+  watch?(candles: Candle[], p: Params, side?: "long" | "short"): WatchItem | null;
 }
