@@ -42,6 +42,9 @@ The breakout looks the same: profit was higher in only 1 of 3 tests for every pr
 - **SMA bounce:** every runner variant made more profit in all 3 tests, and drawdowns were similar or smaller. Example: "all, lock 1R, close below the 20-day EMA" made ₹51.3L / ₹34.0L / ₹107.7L against ₹38.5L / ₹27.8L / ₹71.6L.
 - **52-week breakout:** runners mostly cut profit, but drawdowns were much smaller.
 
+## Decision (app)
+For **stocks** the app now always sells everything at the 1:2 target. The "sell half, trail the rest" option was **removed from Stocks mode** because it lost in the deciding test (limited capital). It is still offered for **crypto**, where it won (`docs/research-crypto-*.txt`). The engine settings remain, so this research stays reproducible with `scripts/research-exits.ts`.
+
 ## Recommendation
 - **Limited capital (a fixed number of trades):** keep **sell all at the 1:2 target** (the default).
 - **Enough capital to take every SMA bounce signal:** try book % 0, lock 1R, close below the 20-day EMA. Run the backtest on your own index first, and check the "Open trades at the same time" card for the capital it needs.

@@ -102,14 +102,16 @@ export function StrategyPanel({ cfg, execKeys }: { cfg: RunConfig; execKeys?: st
         </div>
       )}
       <ParamFields defs={execDefs} value={cfg.exec} onChange={cfg.setExec} collapsed={["Protection"]} />
-      {execDefs.some((d) => d.key === "bookPct") && <ExitSummary exec={cfg.exec} rr={cfg.params.rr} sides={!cfg.crypto || cfg.exec.direction === 1 ? "long" : cfg.exec.direction === -1 ? "short" : "both"} />}
+      {(execDefs.some((d) => d.key === "bookPct") || (!cfg.crypto && !execKeys)) && <ExitSummary exec={cfg.exec} rr={cfg.params.rr} sides={!cfg.crypto || cfg.exec.direction === 1 ? "long" : cfg.exec.direction === -1 ? "short" : "both"} />}
       {cfg.crypto && execDefs.some((d) => d.key === "leverage") && <LeverageNote leverage={cfg.exec.leverage} mmr={cfg.exec.maintenanceMarginPct} />}
     </div>
   );
 }
 
 /** Fields that make no sense in a market are hidden there (still sent with their preset values). */
-const STOCK_HIDDEN = new Set(["direction", "leverage", "maintenanceMarginPct", "qtyStep"]);
+// Stocks always sell everything at the target: "half + trail" lost to it in all stock tests with limited capital
+// (docs/research-exits.md), so the trailing exit is not offered for stocks.
+const STOCK_HIDDEN = new Set(["direction", "leverage", "maintenanceMarginPct", "qtyStep", "bookPct", "lockR", "trailAtr", "trailEma"]);
 const CRYPTO_HIDDEN = new Set(["stockSma", "maintenanceMarginPct", "qtyStep"]);
 
 function LeverageNote({ leverage, mmr }: { leverage: number; mmr: number }) {
