@@ -10,7 +10,7 @@ const globalForDb = globalThis as unknown as { __swingDb?: DB | null };
 function create(): DB | null {
   const url = process.env.DATABASE_URL;
   if (!url) return null;
-  const client = postgres(url, { max: 10 });
+  const client = postgres(url, { max: process.env.VERCEL ? 1 : 10 });
   return drizzle(client, { schema });
 }
 
