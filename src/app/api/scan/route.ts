@@ -2,6 +2,7 @@ import { z } from "zod";
 import { addDays, istNow } from "@/lib/candles";
 import { resolveRun, runUniverse } from "@/lib/runner";
 import { sma } from "@/engine/indicators";
+import { recentSignals, REPLAY_DAYS } from "@/lib/scan";
 import { resolveUniverse, runSchema } from "@/lib/universe";
 
 const bodySchema = runSchema.extend({
@@ -12,9 +13,6 @@ const bodySchema = runSchema.extend({
 });
 
 export const maxDuration = 300;
-
-/** History replayed so "already in a trade", cooldown and position-cap state are realistic. */
-const REPLAY_DAYS = 365;
 
 const SKIP_TEXT = {
   "in-position": "a trade from an earlier signal is still open",
@@ -43,36 +41,7 @@ export async function POST(req: Request) {
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 502 });
   }
-  // In a live scan before 15:30, today's candle is unfinished: its signals are provisional.
-  const provisionalDate = res.provisional > 0 ? today : null;
-
-  // Cutoff = date of the Nth-last candle on the trading calendar. Use the stock with the most recent (then longest)
-  // history: a suspended or newly listed stock would otherwise shift the cutoff.
-  let calendar: { date: string }[] = [];
-  for (const { candles } of res.last.values()) {
-    const a = candles.at(-1)?.date ?? "", b = calendar.at(-1)?.date ?? "";
-    if (a > b || (a === b && candles.length > calendar.length)) calendar = candles;
-  }
-  const cutoff = calendar[Math.max(0, calendar.length - lastBars)]?.date ?? today;
-  const company = new Map(universe.map((u) => [u.symbol, u.company]));
-
-  const results = res.trades
-    .filter((t) => t.entryDate >= cutoff)
-    .map((t) => {
-      const candles = res.last.get(t.symbol)!.candles;
-      const lastC = candles[candles.length - 1];
-      return {
-        symbol: t.symbol, company: company.get(t.symbol) ?? t.symbol, industry: t.industry,
-        date: t.entryDate, entry: t.entry, stopLoss: t.stopLoss, target: t.target, qty: t.qty,
-        side: t.side ?? "long",
-        riskPct: (Math.abs(t.entry - t.stopLoss) / t.entry) * 100,
-        lastClose: lastC.close, lastDate: lastC.date,
-        barsAgo: candles.length - 1 - candles.findIndex((c) => c.date === t.entryDate),
-        provisional: t.entryDate === provisionalDate,
-        status: t.reason === "open" ? "open" : t.reason.includes("target") ? "target hit" : t.reason === "trail" ? "target hit, rest trailed" : t.reason === "time" ? "time exit" : "stopped",
-      };
-    })
-    .sort((a, b) => a.barsAgo - b.barsAgo || a.riskPct - b.riskPct);
+  const { cutoff, results } = recentSignals(res, universe, lastBars, today);
 
   const filtered = [
     ...res.blocked.filter((b) => b.date >= cutoff).map((b) => ({ symbol: b.symbol, industry: b.industry, date: b.date, reason: b.reason, detail: b.detail })),

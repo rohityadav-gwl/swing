@@ -8,6 +8,7 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 /** Daily OHLCV cache (one row per NSE symbol per trading day). */
@@ -85,4 +86,29 @@ export const positions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("idx_positions_status").on(t.status)],
+);
+
+/**
+ * Strategy signals found by the daily cron job (api/cron/daily), so they are recorded even when nobody opens the app.
+ * status: provisional (pre-close scan, today's candle unfinished) → confirmed (still a signal at the close) or dropped.
+ */
+export const signals = pgTable(
+  "signals",
+  {
+    id: serial("id").primaryKey(),
+    market: text("market").notNull(), // stock | crypto
+    strategy: text("strategy").notNull(),
+    symbol: text("symbol").notNull(),
+    company: text("company").notNull().default(""),
+    signalDate: date("signal_date", { mode: "string" }).notNull(),
+    side: text("side").notNull().default("long"),
+    entry: doublePrecision("entry").notNull(),
+    stopLoss: doublePrecision("stop_loss").notNull(),
+    target: doublePrecision("target").notNull(),
+    qty: doublePrecision("qty").notNull(),
+    status: text("status").notNull(), // provisional | confirmed | dropped
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("uq_signals_key").on(t.strategy, t.symbol, t.signalDate), index("idx_signals_date").on(t.signalDate)],
 );

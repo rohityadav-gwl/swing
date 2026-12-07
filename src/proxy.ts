@@ -25,6 +25,9 @@ function credentials(header: string | null): [string, string] | null {
 }
 
 export function proxy(request: NextRequest) {
+  // Scheduled jobs authenticate with CRON_SECRET inside the route (Vercel Cron cannot send the app password).
+  if (request.nextUrl.pathname.startsWith("/api/cron/")) return NextResponse.next();
+
   const password = process.env.APP_PASSWORD;
   if (!password) {
     if (process.env.VERCEL) {

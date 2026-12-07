@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["bom1"],
-  "buildCommand": "drizzle-kit migrate && next build"
+  "buildCommand": "drizzle-kit migrate && next build",
+  "crons": [{ "path": "/api/cron/daily", "schedule": "0 11 * * *" }]
 }
