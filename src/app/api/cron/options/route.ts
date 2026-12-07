@@ -1,0 +1,41 @@
+import { pickExpiry, pickReference } from "@/engine/options-momentum";
+import { istNow } from "@/lib/candles";
+import { cronAuthError } from "@/lib/cron-auth";
+import { NseClient } from "@/lib/nse-options";
+import { optionsTick } from "@/lib/options-paper";
+
+/**
+ * NIFTY options paper trading, one check: GET /api/cron/options
+ * Call every minute 9:15–15:30 IST on weekdays (cron-job.org) with "Authorization: Bearer <CRON_SECRET>".
+ * Outside market hours, on weekends and on NSE holidays it does nothing.
+ * ?check=1 only reads NSE (any time) and shows what 9:20 would pick from the latest prices: no trades, no messages.
+ */
+export const maxDuration = 60;
+
+export async function GET(req: Request) {
+  const denied = cronAuthError(req);
+  if (denied) return denied;
+  if (new URL(req.url).searchParams.get("check") === "1") {
+    try {
+      const nse = new NseClient();
+      const expiries = await nse.expiries();
+      const expiry = pickExpiry(expiries, istNow().date);
+      if (!expiry) return Response.json({ ok: false, error: "no expiry after today" }, { status: 500 });
+      const snap = await nse.chain(expiry);
+      return Response.json({
+        ok: true, nseTime: `${snap.date} ${snap.time}`, spot: snap.spot, expiry,
+        strikesTraded: { CE: snap.quotes.CE.length, PE: snap.quotes.PE.length },
+        wouldPick: { CE: pickReference(snap.quotes.CE), PE: pickReference(snap.quotes.PE) },
+      });
+    } catch (e) {
+      return Response.json({ ok: false, error: (e as Error).message }, { status: 502 });
+    }
+  }
+  try {
+    const result = await optionsTick();
+    return Response.json(result, { status: result.error ? 500 : 200 });
+  } catch (e) {
+    console.error("options tick failed", e);
+    return Response.json({ ok: false, error: (e as Error).message }, { status: 500 });
+  }
+}

@@ -10,6 +10,7 @@ import { addDays, istNow } from "./candles";
 import { deliveryCharges } from "./charges";
 import { money, num } from "./format";
 import { getIndex } from "./indices";
+import { optionsSummary } from "./options-paper";
 import { listPositions } from "./positions";
 import { resolveRun, runUniverse, type MarketState } from "./runner";
 import { recentSignals, REPLAY_DAYS, type SignalRow } from "./scan";
@@ -317,6 +318,13 @@ async function closeCheck(): Promise<CheckResult> {
       problems.push(`${m === "crypto" ? "Crypto" : "Stock"} scan failed: ${errText(e)}`);
       out.push("Scan failed (see below).");
     }
+  }
+
+  out.push("", "<b>NIFTY options · paper trading</b>");
+  try {
+    out.push(...(await optionsSummary()));
+  } catch (e) {
+    problems.push(`Options summary failed: ${errText(e)}`);
   }
 
   out.push("", "<b>Your trades</b>");

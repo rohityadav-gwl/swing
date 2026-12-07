@@ -100,6 +100,19 @@ Setup:
 4. Test: `curl -H "Authorization: Bearer $CRON_SECRET" "https://<your-app>/api/cron/daily?mode=test"`.
 5. Pre-close alerts: on cron-job.org (free), create a job for `https://<your-app>/api/cron/daily?mode=preclose`, schedule 15:20 Mon–Fri, time zone Asia/Kolkata, request header `Authorization: Bearer <CRON_SECRET>`.
 
+## NIFTY options momentum: live paper trading
+Your rules, paper-traded on NSE's free option chain ([src/engine/options-momentum.ts](src/engine/options-momentum.ts), [src/lib/options-paper.ts](src/lib/options-paper.ts)):
+- **9:20 AM**: per side (CE, PE), the option with premium ₹50–75 closest to ₹62.50, on the nearest expiry after today (a contract expiring today, even one moved earlier by a holiday, is skipped).
+- **Entry**: stop-limit BUY at 9:20 premium × 1.5, limit 2% above the trigger, DAY order. One entry per side per day, no re-entry.
+- **Exit**: SL-M at 50% of the actual buy price, otherwise 9:25 AM on the next trading day. No target.
+- **Paper costs**: 1 lot (65), 0.5% slippage on each side, ₹20 brokerage per order, STT 0.1% on the sell, exchange, SEBI, stamp duty, GST.
+- Trades are stored in `option_paper`. Telegram: 9:20 picks, each paper buy, stop loss and 9:25 exit. The evening summary shows the day and the running total.
+- **Options page** (`/options`): today's picks and open trades, plus the full report: period and CE/PE filters, net/gross/charges, win rate, profit factor, drawdown, streaks, trigger hit rate, return on capital, running P&L chart, month / side / exit / weekday tables, and every trade step by step with its charges (CSV download).
+- NSE is only called while there is something to do (the 9:20 pick, a waiting order or an open trade); cookies and the expiry list are reused between minutes.
+- **Limitation:** prices are checked once a minute, so a spike that reverses within the minute is not seen (real stop-limit or SL-M orders could fill where the paper trade does not).
+
+Setup: on cron-job.org, create a job for `https://<your-app>/api/cron/options`, every minute, hours 9–15, Mon–Fri, time zone Asia/Kolkata, header `Authorization: Bearer <CRON_SECRET>`. It does nothing outside 9:15–15:35, on weekends and on NSE holidays. `?check=1` tests the NSE connection at any time (no trades, no messages).
+
 ## Run it
 ```bash
 npm install

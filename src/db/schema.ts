@@ -112,3 +112,38 @@ export const signals = pgTable(
   },
   (t) => [uniqueIndex("uq_signals_key").on(t.strategy, t.symbol, t.signalDate), index("idx_signals_date").on(t.signalDate)],
 );
+
+/**
+ * NIFTY options momentum, paper-traded live (api/cron/options): one row per trading day per side (CE / PE).
+ * status: no-ref (nothing in ₹50–75 at 9:20) | watching | triggered (price jumped past the limit, waiting) |
+ *         filled | closed | no-fill (the DAY entry order never filled)
+ */
+export const optionPaper = pgTable(
+  "option_paper",
+  {
+    id: serial("id").primaryKey(),
+    tradeDate: date("trade_date", { mode: "string" }).notNull(),
+    side: text("side").notNull(), // CE | PE
+    expiry: date("expiry", { mode: "string" }).notNull(),
+    strike: doublePrecision("strike"),
+    base: doublePrecision("base"),
+    baseTime: text("base_time"),
+    trigger: doublePrecision("trigger"),
+    limit: doublePrecision("limit_price"),
+    status: text("status").notNull(),
+    fill: doublePrecision("fill"),
+    fillTime: text("fill_time"),
+    stopLoss: doublePrecision("stop_loss"),
+    qty: doublePrecision("qty").notNull(),
+    exitDate: date("exit_date", { mode: "string" }),
+    exitTime: text("exit_time"),
+    exitPrice: doublePrecision("exit_price"),
+    exitReason: text("exit_reason"), // stop | time
+    /** Net P&L after charges, ₹ */
+    pnl: doublePrecision("pnl"),
+    lastPrice: doublePrecision("last_price"),
+    lastCheck: timestamp("last_check", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("uq_option_paper_day_side").on(t.tradeDate, t.side), index("idx_option_paper_status").on(t.status)],
+);

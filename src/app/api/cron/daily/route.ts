@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { cronAuthError } from "@/lib/cron-auth";
 import { runDailyCheck } from "@/lib/daily-check";
 import { inPreCloseWindow } from "@/lib/session";
 
@@ -9,14 +9,9 @@ import { inPreCloseWindow } from "@/lib/session";
  */
 export const maxDuration = 300;
 
-const digest = (s: string) => createHash("sha256").update(s).digest();
-
 export async function GET(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return Response.json({ error: "CRON_SECRET is not set" }, { status: 503 });
-  if (!timingSafeEqual(digest(req.headers.get("authorization") ?? ""), digest(`Bearer ${secret}`))) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = cronAuthError(req);
+  if (denied) return denied;
 
   const url = new URL(req.url);
   const mode = url.searchParams.get("mode") ?? "close";
