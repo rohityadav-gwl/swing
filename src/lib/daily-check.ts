@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { positions, signals } from "@/db/schema";
 import { EXEC_PARAMS } from "@/engine/execution";
@@ -63,7 +63,13 @@ interface ScanOutcome {
   market: MarketState;
   pricesAsOf: number | null;
   failedSymbols: number;
+  /** symbol|entryDate of every trade in the replay (to settle older pre-close signals) */
+  tradeKeys: Set<string>;
+  /** Symbols whose candles loaded: a symbol that failed must not count as "no longer a signal" */
+  loaded: Set<string>;
 }
+
+const keyOf = (symbol: string, date: string) => `${symbol}|${date}`;
 
 async function scan(plan: Plan, live: boolean): Promise<ScanOutcome> {
   const run = resolveRun(plan);
@@ -73,7 +79,11 @@ async function scan(plan: Plan, live: boolean): Promise<ScanOutcome> {
   const { cutoff, results } = recentSignals(res, universe, 1, today);
   // Live: only signals on today's unfinished candle (on a holiday there is none, so nothing is reported).
   const found = results.filter((r) => r.status === "open" && (!live || r.provisional));
-  return { plan, found, cutoff, market: res.market, pricesAsOf: res.pricesAsOf, failedSymbols: res.errors.length };
+  return {
+    plan, found, cutoff, market: res.market, pricesAsOf: res.pricesAsOf, failedSymbols: res.errors.length,
+    tradeKeys: new Set(res.trades.map((t) => keyOf(t.symbol, t.entryDate))),
+    loaded: new Set(res.last.keys()),
+  };
 }
 
 type SignalRecord = typeof signals.$inferSelect;
@@ -83,20 +93,24 @@ interface Recorded {
   fresh: SignalRow[];
   /** Pre-close signals still there at the close */
   confirmed: SignalRow[];
+  /** Pre-close signals from an earlier day (its close run did not happen) that turned out to be signals */
+  lateConfirmed: SignalRecord[];
   /** Pre-close signals gone at the close */
   dropped: SignalRecord[];
+  /** A pre-close run recorded something for the latest candle */
+  precloseRan: boolean;
 }
-
-const keyOf = (symbol: string, date: string) => `${symbol}|${date}`;
 
 /** Save signals; returns which are new, which pre-close ones were confirmed, and which dropped off. */
 async function record(s: ScanOutcome, status: "provisional" | "confirmed"): Promise<Recorded> {
-  if (!db) return { fresh: s.found, confirmed: [], dropped: [] };
+  const out: Recorded = { fresh: [], confirmed: [], lateConfirmed: [], dropped: [], precloseRan: false };
+  if (!db) return { ...out, fresh: s.found };
   const strategy = s.plan.strategy;
   const dates = [...new Set([s.cutoff, ...s.found.map((r) => r.date)])];
   const existing = await db.select().from(signals).where(and(eq(signals.strategy, strategy), inArray(signals.signalDate, dates)));
   const byKey = new Map(existing.map((e) => [keyOf(e.symbol, e.signalDate), e]));
-  const out: Recorded = { fresh: [], confirmed: [], dropped: [] };
+  out.precloseRan = existing.some((e) => e.signalDate === s.cutoff);
+  const handled = new Set<number>();
 
   for (const r of s.found) {
     const prev = byKey.get(keyOf(r.symbol, r.date));
@@ -109,20 +123,37 @@ async function record(s: ScanOutcome, status: "provisional" | "confirmed"): Prom
         .returning({ id: signals.id });
       if (inserted.length) out.fresh.push(r); // empty = a parallel run saved it first
     } else if (status === "confirmed" && prev.status !== "confirmed") {
+      handled.add(prev.id);
       await db.update(signals).set({ status, ...levels }).where(eq(signals.id, prev.id));
       if (prev.status === "provisional") out.confirmed.push(r);
       else out.fresh.push(r); // dropped at an earlier run but a signal at the final close
     }
   }
+  if (status !== "confirmed") return out;
 
-  if (status === "confirmed") {
-    const final = new Set(s.found.map((r) => keyOf(r.symbol, r.date)));
-    out.dropped = existing.filter((e) => e.status === "provisional" && e.signalDate === s.cutoff && !final.has(keyOf(e.symbol, e.signalDate)));
-    if (out.dropped.length) {
-      await db.update(signals).set({ status: "dropped", updatedAt: new Date() }).where(inArray(signals.id, out.dropped.map((d) => d.id)));
-    }
+  // Settle every pre-close signal up to the latest finished candle, including ones whose own close run was missed.
+  // A symbol that failed to load stays provisional and is retried next time.
+  const pending = await db.select().from(signals)
+    .where(and(eq(signals.strategy, strategy), eq(signals.status, "provisional"), lte(signals.signalDate, s.cutoff)));
+  for (const e of pending) {
+    if (handled.has(e.id) || !s.loaded.has(e.symbol)) continue;
+    if (s.tradeKeys.has(keyOf(e.symbol, e.signalDate))) out.lateConfirmed.push(e);
+    else out.dropped.push(e);
   }
+  const now = new Date();
+  if (out.lateConfirmed.length) await db.update(signals).set({ status: "confirmed", updatedAt: now }).where(inArray(signals.id, out.lateConfirmed.map((d) => d.id)));
+  if (out.dropped.length) await db.update(signals).set({ status: "dropped", updatedAt: now }).where(inArray(signals.id, out.dropped.map((d) => d.id)));
   return out;
+}
+
+/** Save signals, but never let a database problem swallow the alerts: fall back to reporting everything found. */
+async function recordSafely(s: ScanOutcome, status: "provisional" | "confirmed", problems: string[]): Promise<Recorded> {
+  try {
+    return await record(s, status);
+  } catch (e) {
+    problems.push(`Could not save signals (alerts may repeat): ${errText(e)}`);
+    return { fresh: s.found, confirmed: [], lateConfirmed: [], dropped: [], precloseRan: false };
+  }
 }
 
 interface JournalOutcome {
@@ -192,7 +223,11 @@ async function openSymbols(): Promise<Set<string>> {
   return new Set(rows.map((r) => r.symbol));
 }
 
-const errText = (e: unknown) => esc((e as Error)?.message ?? String(e));
+/** Error text for a message: shortened (a failed SQL query can be thousands of characters), then escaped. */
+const errText = (e: unknown) => {
+  const msg = (e as Error)?.message ?? String(e);
+  return esc(msg.length > 300 ? `${msg.slice(0, 300)}…` : msg);
+};
 
 // ---------- the two runs ----------
 
@@ -219,7 +254,7 @@ async function precloseCheck(): Promise<CheckResult> {
   let lines: string[] = [];
   try {
     const s = await scan(plan, true);
-    const { fresh } = await record(s, "provisional");
+    const { fresh } = await recordSafely(s, "provisional", problems);
     if (s.failedSymbols) problems.push(`${s.failedSymbols} stocks failed to load`);
     if (fresh.length) {
       const held = await openSymbols();
@@ -247,13 +282,18 @@ async function closeCheck(): Promise<CheckResult> {
   const out: string[] = [`<b>📊 Daily check · ${fmtDate(istNow().date)}</b>`];
   const held = await openSymbols().catch(() => new Set<string>());
 
-  for (const plan of [stockPlan(), cryptoPlan()]) {
+  // NSE is shut on weekends: the stock scan would only repeat Friday. Crypto trades every day.
+  const istDay = new Date(Date.now() + 5.5 * 3600e3).getUTCDay();
+  const weekend = istDay === 0 || istDay === 6;
+  if (weekend) out.push("", "<b>Stocks</b>", "Market closed today (weekend). Nothing new since the last trading day.");
+
+  for (const plan of weekend ? [cryptoPlan()] : [stockPlan(), cryptoPlan()]) {
     const m = plan.market;
     const title = m === "crypto" ? "Crypto · 20-day breakout" : `Stocks · ${esc(getIndex(plan.index)?.name ?? plan.index)} · ${esc(getStrategy(plan.strategy).name)}`;
     out.push("", `<b>${title}</b>`);
     try {
       const s = await scan(plan, false);
-      const rec = await record(s, "confirmed");
+      const rec = await recordSafely(s, "confirmed", problems);
       const ml = marketLine(s);
       if (ml) out.push(ml);
       const candle = m === "crypto" ? `daily candle of ${fmtDate(s.cutoff)} (closed 05:30 IST)` : `candle of ${fmtDate(s.cutoff)}`;
@@ -261,13 +301,17 @@ async function closeCheck(): Promise<CheckResult> {
         out.push("", `✅ Confirmed at the close (the pre-close alert was right):`, ...rec.confirmed.map((r) => signalLine(r, m, held)));
       }
       if (rec.fresh.length) {
-        const note = m === "stock" ? " <i>(not seen at 3:20 PM; the backtest buys at the close, so check the gap at tomorrow's open)</i>" : "";
+        const note = m === "stock" && rec.precloseRan ? " <i>(not seen at 3:20 PM; the backtest buys at the close, so check the gap at tomorrow's open)</i>" : "";
         out.push("", `🟢 New signals on the ${candle}${note}:`, ...rec.fresh.map((r) => signalLine(r, m, held)));
       }
-      if (rec.dropped.length) {
-        out.push("", `⚠️ No longer a signal at the close: ${rec.dropped.map((d) => esc(d.symbol)).join(", ")}. If you bought one, keep its stop loss and let it run.`);
+      const label = (d: SignalRecord) => (d.signalDate === s.cutoff ? esc(d.symbol) : `${esc(d.symbol)} (${fmtDate(d.signalDate)})`);
+      if (rec.lateConfirmed.length) {
+        out.push("", `✅ Earlier pre-close signals confirmed at their close: ${rec.lateConfirmed.map(label).join(", ")}.`);
       }
-      if (!rec.fresh.length && !rec.confirmed.length && !rec.dropped.length) out.push(`No new signals on the ${candle}.`);
+      if (rec.dropped.length) {
+        out.push("", `⚠️ No longer a signal at the close: ${rec.dropped.map(label).join(", ")}. If you bought one, keep its stop loss and let it run.`);
+      }
+      if (!rec.fresh.length && !rec.confirmed.length && !rec.lateConfirmed.length && !rec.dropped.length) out.push(`No new signals on the ${candle}.`);
       if (s.failedSymbols) problems.push(`${m === "crypto" ? "Crypto" : "Stocks"}: ${s.failedSymbols} symbols failed to load`);
     } catch (e) {
       problems.push(`${m === "crypto" ? "Crypto" : "Stock"} scan failed: ${errText(e)}`);

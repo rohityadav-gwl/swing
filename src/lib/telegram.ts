@@ -17,7 +17,20 @@ export function splitMessage(text: string, max = MAX_LEN): string[] {
       parts.push(cur);
       cur = "";
     }
-    cur = cur ? `${cur}\n${line}` : line.slice(0, max);
+    if (line.length <= max) {
+      cur = cur ? `${cur}\n${line}` : line;
+      continue;
+    }
+    // A single over-long line: split it at spaces (never drop text). Callers keep tags short and escape text,
+    // so a break between words does not land inside a tag or an entity.
+    let rest = line;
+    while (rest.length > max) {
+      const at = rest.lastIndexOf(" ", max);
+      const cut = at > 0 ? at : max;
+      parts.push(rest.slice(0, cut));
+      rest = rest.slice(cut).trimStart();
+    }
+    cur = rest;
   }
   if (cur) parts.push(cur);
   return parts;

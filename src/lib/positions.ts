@@ -45,8 +45,9 @@ export function findAlert(p: AlertInput, candles: Candle[], q: Quote | null, tod
   if (!q) return null;
   const low = since >= today ? q.price : q.dayLow;
   const high = since >= today ? q.price : q.dayHigh;
-  if (low <= p.stopLoss) return { type: "stop", date: today, price: p.stopLoss };
-  if (high >= p.target) return { type: "target", date: today, price: p.target };
+  // A gap through the level fills worse than it: the day never traded above `high` (stop) or below `low` (target).
+  if (low <= p.stopLoss) return { type: "stop", date: today, price: Math.min(p.stopLoss, high) };
+  if (high >= p.target) return { type: "target", date: today, price: Math.max(p.target, low) };
   return null;
 }
 

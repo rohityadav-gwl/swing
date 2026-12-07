@@ -28,6 +28,12 @@ describe("findAlert", () => {
     expect(findAlert(p, candles, quote(99.5, 99, 105), "2026-01-07")).toMatchObject({ type: "stop", date: "2026-01-07" });
   });
 
+  it("a gap below the stop exits no better than the day's high", () =>
+    expect(findAlert(base, candles, quote(90, 88, 92), "2026-01-07")).toMatchObject({ type: "stop", price: 92 }));
+
+  it("a gap above the target exits at no less than the day's low", () =>
+    expect(findAlert(base, candles, quote(114, 112, 115), "2026-01-07")).toMatchObject({ type: "target", price: 112 }));
+
   it("live quote range is used on later days", () =>
     expect(findAlert(base, candles, quote(105, 104, 111), "2026-01-07")).toMatchObject({ type: "target", date: "2026-01-07" }));
 });

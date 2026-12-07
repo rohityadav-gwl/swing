@@ -14,6 +14,12 @@ describe("telegram helpers", () => {
     expect(parts.every((p) => p.length <= 1000)).toBe(true);
     expect(parts.join("\n")).toBe(lines.join("\n"));
   });
+  it("splits an over-long line at spaces without losing text", () => {
+    const words = Array.from({ length: 300 }, (_, i) => `w${i}`).join(" ");
+    const parts = splitMessage(`head\n${words}`, 200);
+    expect(parts.every((p) => p.length <= 200)).toBe(true);
+    expect(parts.join(" ").replace(/\n/g, " ")).toBe(`head ${words}`);
+  });
   it("keeps a short message whole", () => {
     expect(splitMessage("hi\nthere")).toEqual(["hi\nthere"]);
   });
