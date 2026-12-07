@@ -67,6 +67,7 @@ const PERIODS = [
 type Period = (typeof PERIODS)[number]["value"];
 
 function periodFrom(p: Period, today: string): string {
+  if (!today) return "0000-01-01";
   const d = new Date(`${today}T00:00:00Z`);
   if (p === "1W") d.setUTCDate(d.getUTCDate() - 7);
   else if (p === "1M") d.setUTCMonth(d.getUTCMonth() - 1);
@@ -150,7 +151,7 @@ export function OptionsPaper() {
   const [sort, setSort] = useState<"new" | "old" | "best" | "worst">("new");
   const [expanded, setExpanded] = useState<number | null>(null);
 
-  const today = data?.today ?? iso(new Date());
+  const today = data?.today ?? "";
   const range = period === "custom" ? { from: custom.from || "0000-01-01", to: custom.to || "9999-12-31" } : { from: periodFrom(period, today), to: "9999-12-31" };
   const filtered = useMemo(
     () => (data?.rows ?? []).filter((r) => r.tradeDate >= range.from && r.tradeDate <= range.to && (side === "all" || r.side === side)),
