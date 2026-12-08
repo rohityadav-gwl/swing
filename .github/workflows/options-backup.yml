@@ -16,4 +16,5 @@ jobs:
       - name: Call the options check
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: curl -fsS -m 90 -H "Authorization: Bearer $CRON_SECRET" "https://swing-eight-iota.vercel.app/api/cron/options?by=github"
+        run: |
+          curl -fsS -m 90 -H "Authorization: Bearer $CRON_SECRET" "https://swing-eight-iota.vercel.app/api/cron/options?by=github"
