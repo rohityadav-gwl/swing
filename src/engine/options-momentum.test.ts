@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entryLevels, entryStep, exitFill, optionCharges, paperPnl, pickExpiry, pickReference, stopFor } from "./options-momentum";
+import { entryLevels, entryStep, exitFill, firstStop, optionCharges, paperPnl, pickExpiry, pickReference, pickReferenceAt, priceAt, replayEntry, stopFor } from "./options-momentum";
 
 describe("pickReference", () => {
   it("picks the premium in ₹50–75 closest to ₹62.50", () => {
@@ -49,5 +49,32 @@ describe("exit and P&L", () => {
 describe("optionCharges", () => {
   it("about ₹61 for one lot bought at ₹90 and sold at ₹120 (₹40 brokerage + GST is most of it)", () => {
     expect(optionCharges(65, 90, 120)).toBeCloseTo(60.83, 1);
+  });
+});
+
+describe("NSE price history replay (late or missed checks)", () => {
+  const ticks = [
+    { time: "09:15:00", price: 70 }, { time: "09:19:50", price: 61 }, { time: "09:20:10", price: 64 },
+    { time: "10:02:30", price: 90.5 }, { time: "10:02:40", price: 93 }, { time: "11:40:00", price: 45.5 }, { time: "12:00:00", price: 50 },
+  ];
+  const lv = entryLevels(61); // trigger 91.5, limit 93.35
+
+  it("price at 9:20 is the last trade at or before 9:20:00", () => {
+    expect(priceAt(ticks, "09:20:00")).toBe(61);
+    expect(priceAt(ticks, "09:14:59")).toBeNull();
+  });
+  it("finds the trigger and fill between checks, with the exact time", () => {
+    expect(lv).toEqual({ trigger: 91.5, limit: 93.35 });
+    expect(replayEntry(ticks, lv, "09:20:00")).toEqual({ triggered: true, fill: 93.47, fillTime: "10:02:40", last: 93 });
+  });
+  it("no fill after the end of the day", () => expect(replayEntry(ticks, lv, "09:20:00", { until: "10:00:00" }).fill).toBeNull());
+  it("stop loss: first trade at or below the stop after the buy", () => {
+    expect(firstStop(ticks, 46.75, "10:02:40")).toEqual({ time: "11:40:00", price: 45.5 });
+    expect(firstStop(ticks, 46.75, "10:02:40", "11:00:00")).toBeNull();
+  });
+  it("late pick uses the 9:20 prices, not the current ones", async () => {
+    const now = [{ strike: 26000, price: 62 }, { strike: 26050, price: 40 }, { strike: 26100, price: 300 }];
+    const at920: Record<number, number> = { 26000: 80, 26050: 63, 26100: 500 };
+    expect(await pickReferenceAt(now, async (s) => at920[s] ?? null)).toEqual({ strike: 26050, base: 63 });
   });
 });

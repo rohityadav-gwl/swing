@@ -1,5 +1,5 @@
 import "server-only";
-import type { OptionSide, StrikeQuote } from "@/engine/options-momentum";
+import type { OptionSide, StrikeQuote, Tick } from "@/engine/options-momentum";
 
 /**
  * NIFTY option chain from NSE's public website (free, no login). NSE's API wants the cookies its own page sets,
@@ -87,6 +87,21 @@ export class NseClient {
     const list = j.expiryDates.map(nseDate);
     sharedExpiries = { day, list };
     return list;
+  }
+
+  /**
+   * The day's trades of one option (a price about every 10 seconds), from NSE's intraday chart.
+   * NSE writes IST clock time as if it were UTC. Only trades dated `date` (YYYY-MM-DD) are kept.
+   */
+  async ticks(expiry: string, side: OptionSide, strike: number, date: string): Promise<Tick[]> {
+    const [y, m, d] = expiry.split("-");
+    const j = await this.get<{ grapthData?: [number, number][] }>(`/api/chart-databyindex?index=OPTIDXNIFTY${d}-${m}-${y}${side}${strike.toFixed(2)}`);
+    const out: Tick[] = [];
+    for (const [ms, price] of j.grapthData ?? []) {
+      const iso = new Date(ms).toISOString();
+      if (iso.slice(0, 10) === date && price > 0) out.push({ time: iso.slice(11, 19), price });
+    }
+    return out;
   }
 
   async chain(expiry: string): Promise<ChainSnapshot> {

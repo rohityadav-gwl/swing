@@ -3,7 +3,8 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { optionPaper } from "@/db/schema";
 import {
-  entryLevels, entryStep, exitFill, OPTION_RULES, paperPnl, pickExpiry, pickReference, stopFor, type OptionSide,
+  entryLevels, exitFill, firstStop, OPTION_RULES, paperPnl, pickExpiry, pickReference, pickReferenceAt, priceAt, replayEntry, stopFor,
+  type OptionSide, type Tick,
 } from "@/engine/options-momentum";
 import { istNow } from "./candles";
 import { money } from "./format";
@@ -13,10 +14,11 @@ import { sendTelegram } from "./telegram";
 /**
  * Live paper trading of the NIFTY options momentum rules (src/engine/options-momentum.ts).
  * Called every minute from 9:15 to 15:30 IST on weekdays (cron-job.org → api/cron/options). Each call:
- *  1. exits open paper trades (50% stop loss, or 9:25 AM on the next trading day),
- *  2. moves the day's waiting entry orders (trigger at +50%, fill within the limit),
- *  3. at 9:20 picks the day's CE and PE reference options.
- * Prices are NSE's last traded price at each check, so moves between two checks are not seen.
+ *  1. from 9:20, picks the day's CE and PE options at NSE's 9:20:00 prices (also when the check runs late),
+ *  2. replays the day's trades for waiting buy orders (trigger at +50%, fill within the limit),
+ *  3. exits open paper trades at the 50% stop loss, or at the 9:25:00 price on the next trading day.
+ * Prices come from NSE's intraday history (a trade about every 10 seconds), so a late or missed check changes
+ * when the Telegram alert arrives, not the paper result.
  */
 
 const R = OPTION_RULES;
@@ -47,6 +49,39 @@ class Chains {
 
 const priceOf = (snap: ChainSnapshot, side: OptionSide, strike: number) => snap.quotes[side].find((q) => q.strike === strike)?.price ?? null;
 
+const OPEN = ["watching", "triggered", "filled"];
+/** "HH:MM" → "HH:MM:SS" */
+const sec = (t: string) => (t.length === 5 ? `${t}:00` : t);
+const SELECT_AT = sec(R.selectAt);
+const EXIT_AT = sec(R.exitAt);
+
+/**
+ * The option's trades today from NSE's price history (about every 10 seconds), so a late or missed check still
+ * sees the exact 9:20 / 9:25 prices and every trigger or stop between checks. If the history is unavailable,
+ * the current price stands in as a single trade.
+ */
+async function tradesOf(nse: NseClient, chains: Chains, row: Row, date: string, time: string): Promise<{ ticks: Tick[]; history: boolean }> {
+  const side = row.side as OptionSide;
+  const ticks = await nse.ticks(row.expiry, side, row.strike!, date).catch(() => null);
+  if (ticks?.length) return { ticks, history: true };
+  const snap = await chains.get(row.expiry).catch(() => null);
+  const p = snap ? priceOf(snap, side, row.strike!) : null;
+  return { ticks: p == null ? [] : [{ time: sec(time), price: p }], history: false };
+}
+
+/** Closes a paper trade (guarded, so two overlapping checks cannot close it twice). Returns the Telegram line. */
+async function closeTrade(row: Row, price: number, date: string, at: string, reason: "stop" | "time"): Promise<string | null> {
+  const exit = exitFill(price);
+  const pnl = paperPnl(row.qty, row.fill!, exit);
+  const done = await db!.update(optionPaper)
+    .set({ status: "closed", exitDate: date, exitTime: at.slice(0, 5), exitPrice: exit, exitReason: reason, pnl, lastPrice: price, lastCheck: new Date() })
+    .where(and(eq(optionPaper.id, row.id), eq(optionPaper.status, "filled"))).returning({ id: optionPaper.id });
+  if (!done.length) return null;
+  return reason === "stop"
+    ? `🔴 <b>Paper stop loss hit</b> at ${at.slice(0, 5)}: ${label(row)} traded ${rs(price)} (SL ${rs(row.stopLoss!)}). Sold ${rs(exit)} (bought ${rs(row.fill!)}) → <b>${signed(pnl)}</b> after charges.`
+    : `⏰ <b>9:25 exit</b>: ${label(row)} at the 9:25:00 price ${rs(price)}, sold ${rs(exit)} (bought ${rs(row.fill!)}) → <b>${signed(pnl)}</b> after charges.`;
+}
+
 /** `opts.now` (IST date + minutes since midnight) is for tests only; the route always uses the real time. */
 export async function optionsTick(opts: { now?: { date: string; minutes: number } } = {}): Promise<TickResult> {
   if (!db) return { ok: false, skipped: "no database", actions: [] };
@@ -56,10 +91,11 @@ export async function optionsTick(opts: { now?: { date: string; minutes: number 
   const time = hhmm(now.minutes);
   if (time < "09:15" || time > "15:35") return { ok: true, skipped: "outside market hours", actions: [] };
 
-  // Only call NSE when there is something to do: picking at 9:20, or a waiting order / open trade to watch.
-  // On most days that ends by midday, and later minutes cost nothing.
-  const open = await db.select().from(optionPaper).where(inArray(optionPaper.status, ["watching", "triggered", "filled"]));
-  const selecting = time >= R.selectAt && time < R.selectUntil
+  // Only call NSE when there is something to do: the day's pick (from 9:20, made late if the 9:20 check was
+  // missed), or a waiting order / open trade to watch. On most days that ends by midday.
+  const openRows = () => db!.select().from(optionPaper).where(inArray(optionPaper.status, OPEN));
+  let open = await openRows();
+  const selecting = time >= R.selectAt && time < R.dayEnd
     && !(await db.select({ id: optionPaper.id }).from(optionPaper).where(eq(optionPaper.tradeDate, now.date)).limit(1)).length;
   if (!open.length && !selecting) return { ok: true, skipped: "nothing to watch", actions: [] };
 
@@ -76,81 +112,93 @@ export async function optionsTick(opts: { now?: { date: string; minutes: number 
   const actions: string[] = [];
   const msgs: string[] = [];
 
-  for (const row of open) {
-    const snap = await chains.get(row.expiry).catch(() => null);
-    const price = snap && row.strike != null ? priceOf(snap, row.side as OptionSide, row.strike) : null;
-
-    // 1. Open paper trades: stop loss, or the 9:25 AM exit on a later trading day.
-    if (row.status === "filled") {
-      if (price == null) continue; // no trade in that strike this minute
-      const nextDay = row.tradeDate < now.date;
-      const reason = price <= row.stopLoss! ? "stop" : nextDay && time >= R.exitAt ? "time" : null;
-      if (!reason) {
-        await db.update(optionPaper).set({ lastPrice: price, lastCheck: new Date() }).where(eq(optionPaper.id, row.id));
-        continue;
-      }
-      const exit = exitFill(price);
-      const pnl = paperPnl(row.qty, row.fill!, exit);
-      const done = await db.update(optionPaper)
-        .set({ status: "closed", exitDate: now.date, exitTime: time, exitPrice: exit, exitReason: reason, pnl, lastPrice: price, lastCheck: new Date() })
-        .where(and(eq(optionPaper.id, row.id), eq(optionPaper.status, "filled"))).returning({ id: optionPaper.id });
-      if (!done.length) continue;
-      actions.push(`${row.side} closed (${reason})`);
-      msgs.push(reason === "stop"
-        ? `🔴 <b>Paper stop loss hit</b>: ${label(row)} at ${rs(price)} (SL ${rs(row.stopLoss!)}). Sold ${rs(exit)} → <b>${signed(pnl)}</b> after charges.`
-        : `⏰ <b>9:25 exit</b>: ${label(row)} sold ${rs(exit)} (bought ${rs(row.fill!)}) → <b>${signed(pnl)}</b> after charges.`);
-      continue;
-    }
-
-    // 2. Waiting entry orders: DAY validity.
-    if (row.tradeDate < now.date || time >= R.dayEnd) {
-      await db.update(optionPaper).set({ status: "no-fill", lastCheck: new Date() }).where(eq(optionPaper.id, row.id));
-      actions.push(`${row.side} no-fill`);
-      continue;
-    }
-    if (price == null) continue;
-    const step = entryStep(row.status === "triggered", price, { trigger: row.trigger!, limit: row.limit! });
-    if (step.fill != null) {
-      const stop = stopFor(step.fill);
-      const done = await db.update(optionPaper)
-        .set({ status: "filled", fill: step.fill, fillTime: time, stopLoss: stop, lastPrice: price, lastCheck: new Date() })
-        .where(and(eq(optionPaper.id, row.id), inArray(optionPaper.status, ["watching", "triggered"]))).returning({ id: optionPaper.id });
-      if (!done.length) continue;
-      actions.push(`${row.side} filled`);
-      msgs.push([
-        `🟢 <b>Paper BUY</b> ${label(row)} at <b>${rs(step.fill)}</b> (${time}, market ${rs(price)} + ${R.slippagePct}% slippage)`,
-        `  Base ${rs(row.base!)} → trigger ${rs(row.trigger!)}. SL-M at <b>${rs(stop)}</b> (50% of the buy). Exit next trading day 9:25 AM.`,
-      ].join("\n"));
-    } else {
-      await db.update(optionPaper)
-        .set({ status: step.triggered ? "triggered" : row.status, lastPrice: price, lastCheck: new Date() })
-        .where(eq(optionPaper.id, row.id));
-    }
-  }
-
-  // 3. 9:20 AM: the day's reference options.
+  // 1. The day's reference options, always at NSE's 9:20:00 prices (even when this check runs later).
   if (selecting && todayExpiry) {
     const snap = await chains.get(todayExpiry);
     const lines: string[] = [];
     for (const side of ["CE", "PE"] as const) {
-      const ref = pickReference(snap.quotes[side]);
+      let found = 0;
+      const at920 = (strike: number) => nse.ticks(todayExpiry, side, strike, now.date).then((t) => {
+        if (t.length) found++;
+        return priceAt(t, SELECT_AT);
+      });
+      let ref = await pickReferenceAt(snap.quotes[side], at920);
+      // NSE's history unavailable: the current price is the 9:20 price only within the first minutes.
+      if (!ref && !found && time < R.selectUntil) ref = pickReference(snap.quotes[side]);
+      if (!ref && !found && time >= R.selectUntil) throw new Error(`NSE price history unavailable: cannot rebuild the ${side} 9:20 pick`);
       const lv = ref ? entryLevels(ref.base) : null;
       const inserted = await db.insert(optionPaper).values({
-        tradeDate: now.date, side, expiry: todayExpiry, strike: ref?.strike ?? null, base: ref?.base ?? null, baseTime: time,
+        tradeDate: now.date, side, expiry: todayExpiry, strike: ref?.strike ?? null, base: ref?.base ?? null, baseTime: R.selectAt,
         trigger: lv?.trigger ?? null, limit: lv?.limit ?? null, status: ref ? "watching" : "no-ref", qty: R.qty,
       }).onConflictDoNothing().returning({ id: optionPaper.id });
       if (!inserted.length) continue;
       actions.push(`${side} ${ref ? "selected" : "no-ref"}`);
       lines.push(ref && lv
         ? `<b>${side} ${ref.strike}</b> at ${rs(ref.base)} → BUY trigger <b>${rs(lv.trigger)}</b>, limit ${rs(lv.limit)}`
-        : `<b>${side}</b>: no premium between ₹${R.minPremium} and ₹${R.maxPremium} → no ${side} trade today`);
+        : `<b>${side}</b>: no premium between ₹${R.minPremium} and ₹${R.maxPremium} at 9:20 → no ${side} trade today`);
     }
     if (lines.length) {
       msgs.push([
-        `🎯 <b>NIFTY options · ${time} picks</b> (paper) · expiry ${fmtExpiry(todayExpiry)} · NIFTY ${snap.spot.toLocaleString("en-IN")}`,
+        `🎯 <b>NIFTY options · 9:20 picks</b> (paper) · expiry ${fmtExpiry(todayExpiry)} · NIFTY ${snap.spot.toLocaleString("en-IN")}`,
         ...lines,
+        time > R.selectAt ? `<i>Sent late (check ran at ${time}); prices are NSE's 9:20:00 trades.</i>` : "",
         `SL = 50% of the actual buy price. Exit next trading day 9:25 AM. 1 lot (${R.qty}).`,
+      ].filter(Boolean).join("\n"));
+    }
+    open = await openRows();
+  }
+
+  // 2. Waiting buy orders and open trades, replayed over the day's trades.
+  for (const start of open) {
+    if (start.strike == null) continue;
+    let row = start;
+    if (row.status !== "filled" && row.tradeDate < now.date) {
+      await db.update(optionPaper).set({ status: "no-fill", lastCheck: new Date() }).where(eq(optionPaper.id, row.id));
+      actions.push(`${row.side} no-fill`);
+      continue;
+    }
+    const { ticks, history } = await tradesOf(nse, chains, row, now.date, time);
+    const last = ticks.at(-1)?.price ?? row.lastPrice;
+
+    if (row.status !== "filled") {
+      // DAY stop-limit BUY: replayed from the pick, so the trigger and fill are found even between checks.
+      const e = replayEntry(ticks, { trigger: row.trigger!, limit: row.limit! }, history ? sec(row.baseTime ?? R.selectAt) : "00:00:00",
+        { triggered: !history && row.status === "triggered" });
+      if (e.fill == null) {
+        const expired = time >= R.dayEnd;
+        await db.update(optionPaper)
+          .set({ status: expired ? "no-fill" : e.triggered ? "triggered" : row.status, lastPrice: last, lastCheck: new Date() })
+          .where(and(eq(optionPaper.id, row.id), inArray(optionPaper.status, ["watching", "triggered"])));
+        if (expired) actions.push(`${row.side} no-fill`);
+        continue;
+      }
+      const stop = stopFor(e.fill);
+      const done = await db.update(optionPaper)
+        .set({ status: "filled", fill: e.fill, fillTime: e.fillTime!.slice(0, 5), stopLoss: stop, lastPrice: last, lastCheck: new Date() })
+        .where(and(eq(optionPaper.id, row.id), inArray(optionPaper.status, ["watching", "triggered"]))).returning({ id: optionPaper.id });
+      if (!done.length) continue;
+      actions.push(`${row.side} filled`);
+      msgs.push([
+        `🟢 <b>Paper BUY</b> ${label(row)} at <b>${rs(e.fill)}</b> (${e.fillTime!.slice(0, 5)}, traded ${rs(e.last!)} + ${R.slippagePct}% slippage)`,
+        `  Base ${rs(row.base!)} → trigger ${rs(row.trigger!)}. SL-M at <b>${rs(stop)}</b> (50% of the buy). Exit next trading day 9:25 AM.`,
       ].join("\n"));
+      row = { ...row, status: "filled", fill: e.fill, fillTime: e.fillTime, stopLoss: stop };
+    }
+
+    // Open trade: stop loss after the buy; from the next trading day, stop loss until 9:25, then the 9:25:00 price.
+    const nextDay = row.tradeDate < now.date;
+    const hit = nextDay ? firstStop(ticks, row.stopLoss!, "00:00:00", EXIT_AT) : firstStop(ticks, row.stopLoss!, sec(row.fillTime ?? "00:00"));
+    let msg: string | null = null;
+    if (hit) msg = await closeTrade(row, hit.price, now.date, hit.time, "stop");
+    else if (nextDay && time >= R.exitAt) {
+      const p = priceAt(ticks, EXIT_AT) ?? ticks[0]?.price;
+      if (p != null) msg = await closeTrade(row, p, now.date, history && priceAt(ticks, EXIT_AT) != null ? EXIT_AT : sec(time), "time");
+    } else {
+      await db.update(optionPaper).set({ lastPrice: last, lastCheck: new Date() }).where(eq(optionPaper.id, row.id));
+    }
+    if (msg) {
+      actions.push(`${row.side} closed (${hit ? "stop" : "time"})`);
+      msgs.push(msg);
     }
   }
 

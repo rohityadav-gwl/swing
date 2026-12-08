@@ -83,6 +83,70 @@ export function entryStep(
   return { triggered: t, fill: t && price <= levels.limit ? paise(price * (1 + rules.slippagePct / 100)) : null };
 }
 
+/** One trade from NSE's intraday price history: IST time "HH:MM:SS", ascending. */
+export interface Tick {
+  time: string;
+  price: number;
+}
+
+/** Last traded price at or before `time` ("HH:MM:SS"), or null if nothing traded by then. */
+export function priceAt(ticks: Tick[], time: string): number | null {
+  let p: number | null = null;
+  for (const t of ticks) {
+    if (t.time > time) break;
+    p = t.price;
+  }
+  return p;
+}
+
+/**
+ * Replays a stop-limit BUY over the day's trades after `after` (the 9:20 pick), up to the end of the day.
+ * Replaying from the pick every time gives the same answer however late or often the app checks.
+ */
+export function replayEntry(
+  ticks: Tick[], levels: { trigger: number; limit: number }, after: string,
+  opts: { triggered?: boolean; until?: string } = {}, rules: OptionRules = OPTION_RULES,
+): { triggered: boolean; fill: number | null; fillTime: string | null; last: number | null } {
+  let triggered = opts.triggered ?? false;
+  let last: number | null = null;
+  const until = opts.until ?? `${rules.dayEnd}:00`;
+  for (const t of ticks) {
+    if (t.time <= after) continue;
+    if (t.time >= until) break;
+    last = t.price;
+    const s = entryStep(triggered, t.price, levels, rules);
+    triggered = s.triggered;
+    if (s.fill != null) return { triggered, fill: s.fill, fillTime: t.time, last };
+  }
+  return { triggered, fill: null, fillTime: null, last };
+}
+
+/** First trade after `after` (and before `before`) at or below the stop: where the SL-M sells. */
+export function firstStop(ticks: Tick[], stop: number, after: string, before = "24:00:00"): Tick | null {
+  return ticks.find((t) => t.time > after && t.time < before && t.price <= stop) ?? null;
+}
+
+/**
+ * The 9:20 reference when the check ran later: the 9:20 prices of the strikes that could have been in range
+ * (current premium within ⅕×–5× of ₹62.50, nearest first), looked up in NSE's intraday history.
+ */
+export async function pickReferenceAt(
+  current: StrikeQuote[], priceThen: (strike: number) => Promise<number | null>, rules: OptionRules = OPTION_RULES, maxLookups = 40,
+): Promise<{ strike: number; base: number } | null> {
+  const ideal = rules.idealPremium;
+  const candidates = current
+    .filter((q) => q.price >= ideal / 5 && q.price <= ideal * 5)
+    .sort((a, b) => Math.abs(Math.log(a.price / ideal)) - Math.abs(Math.log(b.price / ideal)))
+    .slice(0, maxLookups);
+  const then: StrikeQuote[] = [];
+  for (let i = 0; i < candidates.length; i += 8) {
+    const batch = candidates.slice(i, i + 8);
+    const prices = await Promise.all(batch.map((q) => priceThen(q.strike).catch(() => null)));
+    batch.forEach((q, k) => prices[k] != null && then.push({ strike: q.strike, price: prices[k]! }));
+  }
+  return pickReference(then, rules);
+}
+
 /** Paper sell price for a market exit (SL-M or the 9:25 exit): market − slippage. */
 export const exitFill = (price: number, rules: OptionRules = OPTION_RULES) => paise(price * (1 - rules.slippagePct / 100));
 
