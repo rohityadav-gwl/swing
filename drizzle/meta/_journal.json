@@ -22,6 +22,13 @@
       "when": 1796638208955,
       "tag": "0002_option_paper",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796703125943,
+      "tag": "0003_app_state",
+      "breakpoints": true
     }
   ]
 }

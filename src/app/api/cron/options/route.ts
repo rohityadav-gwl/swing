@@ -2,13 +2,16 @@ import { pickExpiry, pickReference } from "@/engine/options-momentum";
 import { istNow } from "@/lib/candles";
 import { cronAuthError } from "@/lib/cron-auth";
 import { NseClient } from "@/lib/nse-options";
-import { optionsTick } from "@/lib/options-paper";
+import { beat } from "@/lib/heartbeat";
+import { optionsTick, resetTodayPicks, warnIfSchedulerStopped } from "@/lib/options-paper";
 
 /**
  * NIFTY options paper trading, one check: GET /api/cron/options
  * Call every minute 9:15–15:30 IST on weekdays (cron-job.org) with "Authorization: Bearer <CRON_SECRET>".
  * Outside market hours, on weekends and on NSE holidays it does nothing.
  * ?check=1 only reads NSE (any time) and shows what 9:20 would pick from the latest prices: no trades, no messages.
+ * ?by=<caller> names the scheduler (default cronjob = cron-job.org; github = the GitHub Actions backup, which also
+ * warns on Telegram when cron-job.org has gone quiet). ?repick=1 redoes today's pick at NSE's 9:20:00 prices.
  */
 export const maxDuration = 60;
 
@@ -31,8 +34,13 @@ export async function GET(req: Request) {
       return Response.json({ ok: false, error: (e as Error).message }, { status: 502 });
     }
   }
+  const params = new URL(req.url).searchParams;
+  const caller = params.get("by") ?? "cronjob";
   try {
-    const result = await optionsTick();
+    await beat(caller).catch((e) => console.error("heartbeat failed", e));
+    if (caller !== "cronjob") await warnIfSchedulerStopped().catch((e) => console.error("scheduler warning failed", e));
+    const repicked = params.get("repick") === "1" ? await resetTodayPicks() : null;
+    const result = { ...(await optionsTick()), ...(repicked != null && { repicked }) };
     return Response.json(result, { status: result.error ? 500 : 200 });
   } catch (e) {
     console.error("options tick failed", e);

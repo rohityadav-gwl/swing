@@ -111,6 +111,8 @@ Your rules, paper-traded on NSE's free option chain ([src/engine/options-momentu
 - NSE is only called while there is something to do (the 9:20 pick, a waiting order or an open trade); cookies and the expiry list are reused between minutes.
 - **Exact times, even if a check is late:** the pick uses NSE's 9:20:00 prices and the exit the 9:25:00 price, and triggers and stop losses are replayed from NSE's intraday price history (a trade about every 10 seconds). A late or missed check only delays the Telegram alert, not the paper result. If a whole day's checks are missed, that day cannot be rebuilt (NSE keeps only today's history).
 
+Backup: a GitHub Actions workflow ([.github/workflows/options-backup.yml](.github/workflows/options-backup.yml), repo secret `CRON_SECRET`) calls `?by=github` every 5 minutes in market hours, and warns on Telegram if cron-job.org stops calling; the evening summary reports the day's calls. `?repick=1` redoes today's pick at the 9:20:00 prices.
+
 Setup: on cron-job.org, create a job for `https://<your-app>/api/cron/options`, every minute, hours 9–15, Mon–Fri, time zone Asia/Kolkata, header `Authorization: Bearer <CRON_SECRET>`. It does nothing outside 9:15–15:35, on weekends and on NSE holidays. `?check=1` tests the NSE connection at any time (no trades, no messages).
 
 ## Run it

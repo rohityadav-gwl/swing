@@ -8,6 +8,7 @@ import {
 } from "@/engine/options-momentum";
 import { istNow } from "./candles";
 import { money } from "./format";
+import { getBeat, minutesSince, setBeat } from "./heartbeat";
 import { NseClient, type ChainSnapshot } from "./nse-options";
 import { sendTelegram } from "./telegram";
 
@@ -213,6 +214,38 @@ export async function optionsTick(opts: { now?: { date: string; minutes: number 
   return { ok: !error, actions, error };
 }
 
+/**
+ * Redo today's 9:20 pick (e.g. after a pick was made from late prices): deletes today's rows, so the next check
+ * picks again at NSE's 9:20:00 prices and replays the day. Refused once a trade of today is closed.
+ */
+export async function resetTodayPicks(): Promise<number> {
+  if (!db) return 0;
+  const today = istNow().date;
+  const rows = await db.select().from(optionPaper).where(eq(optionPaper.tradeDate, today));
+  if (rows.some((r) => r.status === "closed")) throw new Error("a trade of today is already closed: not redoing the pick");
+  return (await db.delete(optionPaper).where(eq(optionPaper.tradeDate, today)).returning({ id: optionPaper.id })).length;
+}
+
+/**
+ * Called by a backup scheduler: if cron-job.org (the every-minute caller) has gone quiet during market hours,
+ * warn once a day on Telegram.
+ */
+export async function warnIfSchedulerStopped(): Promise<boolean> {
+  const now = istNow();
+  const weekday = new Date(`${now.date}T00:00:00Z`).getUTCDay();
+  const time = hhmm(now.minutes);
+  if (weekday === 0 || weekday === 6 || time < "09:20" || time > "15:25") return false;
+  const cron = await getBeat("cronjob");
+  if (minutesSince(cron, now) <= 5 || cron?.warned === now.date) return false;
+  await sendTelegram([
+    `⚠️ <b>cron-job.org has stopped calling the app</b> (${cron?.day === now.date ? `last call ${cron.last}` : "no call today"}).`,
+    "The GitHub backup is running the options checks every few minutes, so paper results stay exact, but alerts can be late.",
+    "Please check the job on cron-job.org (enabled, URL, schedule, time zone Asia/Kolkata, Authorization header).",
+  ].join("\n"));
+  await setBeat("cronjob", { ...(cron ?? { day: "", first: "", last: "", count: 0 }), warned: now.date });
+  return true;
+}
+
 /** Lines for the evening summary (api/cron/daily). */
 export async function optionsSummary(): Promise<string[]> {
   if (!db) return [];
@@ -235,6 +268,13 @@ export async function optionsSummary(): Promise<string[]> {
     out.push(`${label(r)} (from ${r.tradeDate}): still open, bought ${rs(r.fill!)}, SL ${rs(r.stopLoss!)}, last ${rs(r.lastPrice ?? r.fill!)}.`);
   }
   if (!todays.length) out.push("No 9:20 picks today (market closed or the minute checks are not running).");
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+  if (weekday !== 0 && weekday !== 6) {
+    const [cron, gh] = await Promise.all([getBeat("cronjob"), getBeat("github")]).catch(() => [null, null]);
+    out.push(cron?.day === today
+      ? `Minute checks today: ${cron.count} calls from cron-job.org (${cron.first}–${cron.last})${gh?.day === today ? `, ${gh.count} from the GitHub backup` : ""}.`
+      : `⚠️ cron-job.org did not call the app today${gh?.day === today ? ` (the GitHub backup called ${gh.count} times)` : ""}. Check the job on cron-job.org.`);
+  }
   const closed = rows.filter((r) => r.status === "closed");
   if (closed.length) {
     const net = closed.reduce((a, r) => a + (r.pnl ?? 0), 0);

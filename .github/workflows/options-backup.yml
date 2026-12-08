@@ -1,0 +1,19 @@
+# Backup caller for the NIFTY options paper trading (the main caller is cron-job.org, every minute).
+# Calls the app every 5 minutes in market hours; the app never doubles a trade, and it warns on Telegram
+# when cron-job.org has stopped calling. GitHub often starts scheduled runs a few minutes late.
+name: Options checks (backup)
+
+on:
+  schedule:
+    - cron: "*/5 3-10 * * 1-5" # 08:30–16:25 IST, Mon–Fri (the app ignores calls outside 9:15–15:35)
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call the options check
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl -fsS -m 90 -H "Authorization: Bearer $CRON_SECRET" "https://swing-eight-iota.vercel.app/api/cron/options?by=github"

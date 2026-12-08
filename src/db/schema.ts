@@ -147,3 +147,10 @@ export const optionPaper = pgTable(
   },
   (t) => [uniqueIndex("uq_option_paper_day_side").on(t.tradeDate, t.side), index("idx_option_paper_status").on(t.status)],
 );
+
+/** Small key → JSON store for app bookkeeping (e.g. when each scheduler last called). */
+export const appState = pgTable("app_state", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
