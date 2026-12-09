@@ -1,4 +1,5 @@
 import "server-only";
+import type { OiStrike } from "@/engine/max-oi";
 import type { OptionSide, StrikeQuote, Tick } from "@/engine/options-momentum";
 
 /**
@@ -48,7 +49,7 @@ export interface ChainSnapshot {
   quotes: Record<OptionSide, StrikeQuote[]>;
 }
 
-interface RawLeg { lastPrice?: number; totalTradedVolume?: number; strikePrice?: number }
+interface RawLeg { lastPrice?: number; totalTradedVolume?: number; strikePrice?: number; openInterest?: number }
 interface RawChain { records?: { timestamp?: string; underlyingValue?: number; data?: { strikePrice: number; CE?: RawLeg; PE?: RawLeg }[] } }
 
 /**
@@ -102,6 +103,29 @@ export class NseClient {
       if (iso.slice(0, 10) === date && price > 0) out.push({ time: iso.slice(11, 19), price });
     }
     return out;
+  }
+
+  /** Stocks with F&O on NSE (about 220 symbols). */
+  async foStocks(): Promise<string[]> {
+    const list = await this.get<string[]>("/api/master-quote");
+    if (!Array.isArray(list) || !list.length) throw new Error("NSE returned no F&O stock list");
+    return list;
+  }
+
+  /** Listed option expiries of any F&O stock or index, YYYY-MM-DD. */
+  async expiriesOf(symbol: string): Promise<string[]> {
+    const j = await this.get<{ expiryDates?: string[] }>(`/api/option-chain-contract-info?symbol=${encodeURIComponent(symbol)}`);
+    return (j.expiryDates ?? []).map(nseDate);
+  }
+
+  /** Open interest per strike (contracts) of a stock or index for one expiry, with the price and NSE's time. */
+  async oiChain(symbol: string, type: "Indices" | "Equity", expiry: string): Promise<{ spot: number; date: string; time: string; strikes: OiStrike[] }> {
+    const j = await this.get<RawChain>(`/api/option-chain-v3?type=${type}&symbol=${encodeURIComponent(symbol)}&expiry=${toNse(expiry)}`);
+    const r = j.records;
+    if (!r?.timestamp || !r.data?.length) throw new Error(`NSE returned an empty ${symbol} chain for ${expiry}`);
+    const [d, t] = r.timestamp.split(" ");
+    const strikes = r.data.map((x) => ({ strike: x.strikePrice, ceOi: x.CE?.openInterest ?? 0, peOi: x.PE?.openInterest ?? 0 }));
+    return { spot: r.underlyingValue ?? 0, date: nseDate(d), time: t.slice(0, 5), strikes };
   }
 
   /** NIFTY 50 now and its previous close (NSE's official close of the last trading day). */
