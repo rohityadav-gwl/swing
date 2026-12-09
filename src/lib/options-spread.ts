@@ -78,7 +78,10 @@ export async function spreadTick(opts: { now?: { date: string; minutes: number }
     if (!snaps.has(expiry)) snaps.set(expiry, nse.chain(expiry));
     return snaps.get(expiry)!;
   };
-  const expiry = entering ? pickExpiry(await nse.expiries(), now.date) : null;
+  // Weekly expiry. On an expiry day today's contract is skipped and next week's is used (pickExpiry: after today).
+  const expiries = entering ? await nse.expiries() : [];
+  const expiry = entering ? pickExpiry(expiries, now.date) : null;
+  const expiryDay = expiries.includes(now.date);
   // Market open today? NSE's snapshot must be from today and recent (a holiday serves the last day's data).
   const probe = await chain(expiry ?? open[0].expiry!);
   if (probe.date !== now.date || (!opts.now && now.minutes - minutesOf(probe.time) > 5)) {
@@ -143,6 +146,7 @@ export async function spreadTick(opts: { now?: { date: string; minutes: number }
               `🧾 <b>Overnight spread · 3:25 PM</b> (paper) · NIFTY ${spot.toLocaleString("en-IN", { maximumFractionDigits: 2 })} (${move >= 0 ? "+" : "−"}${Math.abs(move).toFixed(1)} today → <b>${dir}</b>)`,
               `  SELL <b>${l.sellStrike} ${l.side}</b> at ${rs(f.sell)} · BUY <b>${l.buyStrike} ${l.side}</b> at ${rs(f.buy)} (hedge) · expiry ${fmtExpiry(expiry)}`,
               `  Credit ${rs(c)} × ${R.qty} = ${money(c * R.qty, "INR")}. Most it can lose: ${money(maxLoss(f.sell, f.buy), "INR")} + charges.`,
+              expiryDay ? `<i>Today is an expiry day: using next week's contract (${fmtExpiry(expiry)}).</i>` : "",
               time > R.entryAt ? `<i>Sent late (check ran at ${time}); prices are NSE's 3:25:00 trades.</i>` : "",
               `Exit both at 9:20 AM next trading day. 1 lot (${R.qty}).`,
             ].filter(Boolean).join("\n"));

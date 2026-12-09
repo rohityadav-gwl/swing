@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { optionCharges } from "./options-momentum";
+import { optionCharges, pickExpiry } from "./options-momentum";
 import { closeFills, credit, direction, maxLoss, openFills, spreadLegs, spreadPnl } from "./options-spread";
 
 describe("overnight spread rules", () => {
@@ -13,6 +13,14 @@ describe("overnight spread rules", () => {
     expect(spreadLegs(26024.9, "up")).toEqual({ side: "PE", sellStrike: 26000, buyStrike: 25800 });
     expect(spreadLegs(26025, "up")).toEqual({ side: "PE", sellStrike: 26050, buyStrike: 25850 });
     expect(spreadLegs(25912, "down")).toEqual({ side: "CE", sellStrike: 25900, buyStrike: 26100 });
+  });
+
+  it("uses the nearest weekly expiry, and next week's on an expiry day", () => {
+    const weekly = ["2026-12-29", "2026-12-15", "2026-12-22"];
+    expect(pickExpiry(weekly, "2026-12-14")).toBe("2026-12-15"); // Monday: tomorrow's expiry
+    expect(pickExpiry(weekly, "2026-12-15")).toBe("2026-12-22"); // Tuesday expiry day: next week
+    expect(pickExpiry(weekly, "2026-12-16")).toBe("2026-12-22");
+    expect(pickExpiry(["2026-12-21", "2026-12-29"], "2026-12-21")).toBe("2026-12-29"); // expiry moved to Monday by a holiday
   });
 
   it("applies 0.5 point slippage against each order", () => {
