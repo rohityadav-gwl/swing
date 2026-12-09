@@ -1,5 +1,5 @@
-import { OptionsPaper } from "@/components/OptionsPaper";
+import { OptionsTabs } from "@/components/OptionsTabs";
 
 export default function OptionsPage() {
-  return <OptionsPaper />;
+  return <OptionsTabs />;
 }

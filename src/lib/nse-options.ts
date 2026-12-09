@@ -104,6 +104,14 @@ export class NseClient {
     return out;
   }
 
+  /** NIFTY 50 now and its previous close (NSE's official close of the last trading day). */
+  async nifty(): Promise<{ last: number; previousClose: number }> {
+    const j = await this.get<{ data?: { index: string; last: number; previousClose: number }[] }>("/api/allIndices");
+    const n = j.data?.find((d) => d.index === "NIFTY 50");
+    if (!n?.previousClose) throw new Error("NSE returned no NIFTY 50 previous close");
+    return { last: n.last, previousClose: n.previousClose };
+  }
+
   async chain(expiry: string): Promise<ChainSnapshot> {
     const j = await this.get<RawChain>(`/api/option-chain-v3?type=Indices&symbol=NIFTY&expiry=${toNse(expiry)}`);
     const r = j.records;

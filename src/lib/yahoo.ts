@@ -77,3 +77,33 @@ export async function fetchDailyCandles(nseSymbol: string, from: string, to?: st
 
 /** A definitive answer from Yahoo (not a transient failure): not retried. */
 class YahooError extends Error {}
+
+/**
+ * The last 1-minute close of an index or stock before `time` (IST "HH:MM") on `date` (YYYY-MM-DD), e.g. NIFTY
+ * just before 3:25 PM. Yahoo stamps each 1-minute bar with its start, so the bar starting one minute earlier
+ * closes at `time`. Null when Yahoo has no bar that day up to then.
+ */
+export async function fetchMinuteCloseAt(nseSymbol: string, date: string, time: string): Promise<number | null> {
+  const path = `/v8/finance/chart/${encodeURIComponent(toYahoo(nseSymbol))}?interval=1m&range=1d`;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(`https://${HOSTS[attempt % 2]}${path}`, { headers: { "User-Agent": UA }, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`Yahoo HTTP ${res.status}`);
+      const r = ((await res.json()) as ChartResponse).chart.result?.[0];
+      if (!r?.timestamp) return null;
+      const close = r.indicators.quote[0].close;
+      let out: number | null = null;
+      for (let i = 0; i < r.timestamp.length; i++) {
+        const iso = new Date((r.timestamp[i] + r.meta.gmtoffset) * 1000).toISOString();
+        if (iso.slice(0, 10) !== date || close[i] == null) continue;
+        if (iso.slice(11, 16) >= time) break;
+        out = close[i];
+      }
+      return out;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}

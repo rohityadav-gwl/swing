@@ -11,6 +11,7 @@ import { deliveryCharges } from "./charges";
 import { money, num } from "./format";
 import { getIndex } from "./indices";
 import { optionsSummary } from "./options-paper";
+import { spreadSummary } from "./options-spread";
 import { listPositions } from "./positions";
 import { resolveRun, runUniverse, type MarketState } from "./runner";
 import { recentSignals, REPLAY_DAYS, type SignalRow } from "./scan";
@@ -408,6 +409,13 @@ async function closeCheck(): Promise<CheckResult> {
     out.push(...(await optionsSummary()));
   } catch (e) {
     problems.push(`Options summary failed: ${errText(e)}`);
+  }
+
+  out.push("", "<b>NIFTY overnight spread (hedged selling) · paper trading</b>");
+  try {
+    out.push(...(await spreadSummary()));
+  } catch (e) {
+    problems.push(`Spread summary failed: ${errText(e)}`);
   }
 
   out.push("", "<b>Your trades</b>");

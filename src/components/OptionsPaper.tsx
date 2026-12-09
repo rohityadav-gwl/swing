@@ -77,7 +77,7 @@ function periodFrom(p: Period, today: string): string {
   return iso(d);
 }
 
-function Stat({ label, value, cls = "", sub }: { label: string; value: string; cls?: string; sub?: string }) {
+export function Stat({ label, value, cls = "", sub }: { label: string; value: string; cls?: string; sub?: string }) {
   return (
     <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
       <div className="text-xs text-slate-500">{label}</div>
@@ -87,7 +87,7 @@ function Stat({ label, value, cls = "", sub }: { label: string; value: string; c
   );
 }
 
-function GroupTable({ title, first, rows }: { title: string; first: string; rows: [string, GroupStats][] }) {
+export function GroupTable({ title, first, rows }: { title: string; first: string; rows: [string, GroupStats][] }) {
   return (
     <div className="card min-w-0 overflow-x-auto">
       <h3 className="mb-2 text-sm font-semibold">{title}</h3>

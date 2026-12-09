@@ -148,6 +148,41 @@ export const optionPaper = pgTable(
   (t) => [uniqueIndex("uq_option_paper_day_side").on(t.tradeDate, t.side), index("idx_option_paper_status").on(t.status)],
 );
 
+/**
+ * NIFTY overnight hedged option selling, paper-traded live (api/cron/options): one row per trading day.
+ * 3:25 PM: sell the ATM option against the day's move, buy the one 200 points further out; exit 9:20 AM next day.
+ * status: open | closed | skipped (no trade: NIFTY flat, or no price; see note)
+ */
+export const optionSpread = pgTable(
+  "option_spread",
+  {
+    id: serial("id").primaryKey(),
+    tradeDate: date("trade_date", { mode: "string" }).notNull(),
+    direction: text("direction"), // up | down
+    side: text("side"), // PE (up day) | CE (down day)
+    expiry: date("expiry", { mode: "string" }),
+    prevClose: doublePrecision("prev_close"),
+    /** NIFTY at 3:25 PM */
+    spot: doublePrecision("spot"),
+    sellStrike: doublePrecision("sell_strike"),
+    buyStrike: doublePrecision("buy_strike"),
+    status: text("status").notNull(),
+    note: text("note"),
+    qty: doublePrecision("qty").notNull(),
+    /** Fills, slippage included */
+    sellEntry: doublePrecision("sell_entry"),
+    buyEntry: doublePrecision("buy_entry"),
+    exitDate: date("exit_date", { mode: "string" }),
+    exitTime: text("exit_time"),
+    sellExit: doublePrecision("sell_exit"),
+    buyExit: doublePrecision("buy_exit"),
+    /** Net P&L after charges, ₹ */
+    pnl: doublePrecision("pnl"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("uq_option_spread_day").on(t.tradeDate), index("idx_option_spread_status").on(t.status)],
+);
+
 /** Small key → JSON store for app bookkeeping (e.g. when each scheduler last called). */
 export const appState = pgTable("app_state", {
   key: text("key").primaryKey(),

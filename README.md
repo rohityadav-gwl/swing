@@ -115,6 +115,12 @@ Backup: a GitHub Actions workflow ([.github/workflows/options-backup.yml](.githu
 
 Setup: on cron-job.org, create a job for `https://<your-app>/api/cron/options`, every minute, hours 9–15, Mon–Fri, time zone Asia/Kolkata, header `Authorization: Bearer <CRON_SECRET>`. It does nothing outside 9:15–15:35, on weekends and on NSE holidays. `?check=1` tests the NSE connection at any time (no trades, no messages).
 
+## NIFTY overnight spread (hedged option selling): live paper trading
+Researched Dec 2026 (Black-Scholes + India VIX model, 2024–26: about +₹2.2L on 1 lot, 59% winners, worst trade −₹9.6k; nearest weekly expiry only, next-week and monthly lost money). Paper-traded by the same minute checks ([src/engine/options-spread.ts](src/engine/options-spread.ts), [src/lib/options-spread.ts](src/lib/options-spread.ts)):
+- **3:25 PM**: NIFTY at 3:25 (Yahoo 1-minute) vs NSE's previous close. Up day: SELL the ATM PE, BUY the PE 200 points lower. Down day: SELL the ATM CE, BUY the CE 200 points higher. ATM = NIFTY rounded to 50. Nearest expiry after today. Entry window 3:25–3:35; prices are NSE's 3:25:00 trades.
+- **9:20 AM next trading day**: both legs closed at NSE's 9:20:00 prices. No stop loss; the bought option caps the loss at (200 − credit) × 65.
+- 1 lot (65), 0.5 point slippage per order, ₹20 per order (4 orders) + all charges. Stored in `option_spread`. Telegram at entry and exit; the evening summary shows the day and the running total. Second tab on the Options page.
+
 ## Run it
 ```bash
 npm install
