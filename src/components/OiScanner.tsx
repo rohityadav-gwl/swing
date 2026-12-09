@@ -10,7 +10,7 @@ import { num } from "@/lib/format";
 import type { OiScan } from "@/lib/oi-scan";
 
 type Data = OiScan & { error?: string };
-type View = "near" | "call" | "put" | "all";
+type View = "all" | "near" | "call" | "put";
 
 const THRESHOLDS = [0.5, 1, 1.5, 2, 3, 5];
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -21,21 +21,22 @@ export function OiScanner() {
   const [refresh, setRefresh] = useState(0);
   const { data, error, loading, reload } = useApi<Data>(`/api/oi-scan${refresh ? `?refresh=1&n=${refresh}` : ""}`, { refreshMs: 5 * 60_000 });
   const [threshold, setThreshold] = useState(2);
-  const [view, setView] = useState<View>("near");
+  const [view, setView] = useState<View>("all");
+  const [kind, setKind] = useState<"all" | "stock" | "index">("all");
   const [q, setQ] = useState("");
 
   const rows = useMemo(() => (data?.rows ?? []).map((r) => ({ ...r, ...nearness(r, threshold) })), [data, threshold]);
-  const counts = { call: rows.filter((r) => r.nearCall).length, put: rows.filter((r) => r.nearPut).length, both: rows.filter((r) => r.nearCall && r.nearPut).length };
+  const counts = { call: rows.filter((r) => r.nearCall).length, put: rows.filter((r) => r.nearPut).length };
   const list = useMemo(() => {
     const term = q.trim().toUpperCase();
     return rows
-      .filter((r) => !term || r.symbol.includes(term))
+      .filter((r) => (kind === "all" || r.kind === kind) && (!term || r.symbol.includes(term)))
       .filter((r) => view === "all" || (view === "near" ? r.nearCall || r.nearPut : view === "call" ? r.nearCall : r.nearPut))
       .sort((a, b) => {
         const d = (r: typeof a) => Math.min(Math.abs(r.callDist ?? Infinity), Math.abs(r.putDist ?? Infinity));
         return (a.kind === "index" ? 0 : 1) - (b.kind === "index" ? 0 : 1) || d(a) - d(b);
       });
-  }, [rows, q, view]);
+  }, [rows, kind, q, view]);
 
   function download() {
     const head = ["Symbol", "Type", "Expiry", "Price", "Max Call OI strike", "Call OI", "Distance to call %", "Max Put OI strike", "Put OI", "Distance to put %"];
@@ -67,11 +68,12 @@ export function OiScanner() {
         <div>
           <div className="label">Show</div>
           <Segmented size="xs" value={view} onChange={setView} options={[
-            { value: "near", label: `Near Call or Put OI (${counts.call + counts.put - counts.both})` },
-            { value: "call", label: `Near Call OI (${counts.call})` },
-            { value: "put", label: `Near Put OI (${counts.put})` },
-            { value: "all", label: `All (${rows.length})` },
+            { value: "all", label: "All" }, { value: "near", label: "Within range" }, { value: "call", label: "Near max Call OI" }, { value: "put", label: "Near max Put OI" },
           ]} />
+        </div>
+        <div>
+          <div className="label">Type</div>
+          <Segmented size="xs" value={kind} onChange={setKind} options={[{ value: "all", label: "All" }, { value: "stock", label: "Stocks" }, { value: "index", label: "Indices" }]} />
         </div>
         <input aria-label="Search symbol" className="input max-w-40" placeholder="Search symbol" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="ml-auto flex gap-2">
@@ -89,12 +91,8 @@ export function OiScanner() {
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Scanned" value={String(data.rows.length)} sub={data.failed.length ? `${data.failed.length} failed: ${data.failed.slice(0, 3).join(", ")}` : `in ${data.seconds}s`} />
-            <button className="text-left" onClick={() => setView("call")} title="Show only these">
-              <Stat label={`Near max Call OI (±${threshold}%)`} value={String(counts.call)} cls="text-rose-600" sub="click to show only these" />
-            </button>
-            <button className="text-left" onClick={() => setView("put")} title="Show only these">
-              <Stat label={`Near max Put OI (±${threshold}%)`} value={String(counts.put)} cls="text-emerald-600" sub="click to show only these" />
-            </button>
+            <Stat label={`Near max Call OI (±${threshold}%)`} value={String(counts.call)} cls="text-rose-600" sub="price near the biggest call writing" />
+            <Stat label={`Near max Put OI (±${threshold}%)`} value={String(counts.put)} cls="text-emerald-600" sub="price near the biggest put writing" />
             <Stat label="NSE data time" value={data.nseTime ? data.nseTime.slice(11) : "—"} sub={data.nseTime ? day(data.nseTime.slice(0, 10)) : undefined} />
           </div>
 
@@ -119,7 +117,7 @@ export function OiScanner() {
                       <td className={r.nearPut ? "font-semibold text-emerald-600" : "text-slate-500"}>{pct(r.putDist)}</td>
                     </tr>
                   ))}
-                  {!list.length && <tr><td colSpan={9} className="py-6 text-center text-slate-500">No stock within ±{threshold}% right now. Try a wider range.</td></tr>}
+                  {!list.length && <tr><td colSpan={9} className="py-6 text-center text-slate-500">Nothing matches these filters.</td></tr>}
                 </tbody>
               </table>
             </div>
