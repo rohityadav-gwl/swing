@@ -8,11 +8,13 @@ type DB = ReturnType<typeof drizzle<typeof schema>>;
 const globalForDb = globalThis as unknown as { __swingDb?: DB | null };
 
 function create(): DB | null {
-  const url = process.env.DATABASE_URL;
+  // APP_DATABASE_URL (production: Supabase, Mumbai, next to the functions in bom1) wins over the Neon integration's DATABASE_URL.
+  const url = process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL;
   if (!url) return null;
-  const client = postgres(url, { max: process.env.VERCEL ? 1 : 10 });
+  // prepare: false — Supabase's transaction pooler (port 6543) cannot keep prepared statements between queries.
+  const client = postgres(url, { max: process.env.VERCEL ? 1 : 10, prepare: false });
   return drizzle(client, { schema });
 }
 
-/** Drizzle instance, or null when DATABASE_URL is not configured (in-memory fallback). */
+/** Drizzle instance, or null when neither APP_DATABASE_URL nor DATABASE_URL is configured (in-memory fallback). */
 export const db: DB | null = globalForDb.__swingDb !== undefined ? globalForDb.__swingDb : (globalForDb.__swingDb = create());
