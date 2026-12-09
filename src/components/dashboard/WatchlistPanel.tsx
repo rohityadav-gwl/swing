@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Eye, RefreshCw } from "lucide-react";
 import { money, num } from "@/lib/format";
 import { getIndex } from "@/lib/indices";
@@ -37,14 +37,21 @@ interface WatchData {
 
 const chanceBadge = (c: number) => (c >= 50 ? "badge-green" : c >= 25 ? "badge-blue" : "badge-slate");
 
-/** Stocks close to an entry for each strategy, with a calibrated chance of a signal in the next 7 trading days. */
-export function WatchlistPanel({ universe }: { universe: Universe }) {
-  const crypto = universe.index === "CRYPTO";
-  const api = useApi<WatchData>("/api/watchlist", { body: { ...universe, limit: 15 } });
-  const data = api.data;
+/**
+ * Stocks close to an entry for each strategy, with a calibrated chance of a signal in the next 7 trading days.
+ * `sources`: one tab per stock strategy, each on its own stock list. Otherwise every strategy on `universe`.
+ */
+export function WatchlistPanel({ universe: base, sources }: { universe: Universe; sources?: { strategy: string; label: string; universe: Universe }[] }) {
   const [picked, setPicked] = useState<string | null>(null);
-  const tab = picked ?? data?.strategies[0]?.id ?? null;
+  const source = sources?.find((s) => s.strategy === picked) ?? sources?.[0];
+  const universe = source?.universe ?? base;
+  const crypto = universe.index === "CRYPTO";
+  const body = useMemo(() => ({ ...universe, limit: 15, ...(source ? { strategy: source.strategy } : {}) }), [universe, source]);
+  const api = useApi<WatchData>("/api/watchlist", { body });
+  const data = api.data;
+  const tab = source?.strategy ?? picked ?? data?.strategies[0]?.id ?? null;
   const current = data?.strategies.find((s) => s.id === tab);
+  const tabs = sources ? sources.map((s) => ({ value: s.strategy, label: s.label })) : (data?.strategies ?? []).map((s) => ({ value: s.id, label: s.name }));
 
   return (
     <div className="card min-w-0 space-y-3">
@@ -59,9 +66,7 @@ export function WatchlistPanel({ universe }: { universe: Universe }) {
         close went on to give a signal within {data?.horizonDays ?? 7} trading days (2017–2026 backtest). It is not a buy signal.</>}
       </p>
 
-      {data && data.strategies.length > 1 && (
-        <Segmented size="xs" options={data.strategies.map((s) => ({ value: s.id, label: s.name }))} value={tab} onChange={setPicked} />
-      )}
+      {tabs.length > 1 && <Segmented size="xs" options={tabs} value={tab} onChange={setPicked} />}
       {crypto && data && (
         <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
           <span className="font-semibold text-emerald-600">▲ Long</span> = close to breaking <b>above</b> its 20-day high.{" "}

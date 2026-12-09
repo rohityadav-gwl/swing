@@ -4,8 +4,8 @@ import { db } from "@/db";
 import { positions, signals } from "@/db/schema";
 import { EXEC_PARAMS } from "@/engine/execution";
 import { defaultsOf } from "@/engine/params";
-import { DEFAULT_STRATEGY_ID, getStrategy } from "@/strategies";
-import { CRYPTO_PRESETS, CRYPTO_STRATEGY, RULE_PRESETS } from "@/components/presets";
+import { getStrategy } from "@/strategies";
+import { CRYPTO_PRESETS, CRYPTO_STRATEGY, MAX_PER_POSITION, RULE_PRESETS, STOCK_PLANS, STRATEGY_CAPITAL } from "@/components/presets";
 import { addDays, istNow } from "./candles";
 import { deliveryCharges } from "./charges";
 import { money, num } from "./format";
@@ -15,11 +15,15 @@ import { listPositions } from "./positions";
 import { resolveRun, runUniverse, type MarketState } from "./runner";
 import { recentSignals, REPLAY_DAYS, type SignalRow } from "./scan";
 import { esc, sendTelegram } from "./telegram";
+import { fitSignals, strategyCapital } from "./strategy-capital";
 import { resolveUniverse } from "./universe";
 
 /**
  * The daily job behind api/cron/daily: scan with the same setup as the Dashboard, record the signals,
  * close journal trades whose stop loss / target was hit, and report everything on Telegram.
+ *
+ * Stocks: every strategy in STOCK_PLANS, each with its own ₹5L account and stock list (SMA bounce on NIFTY 50,
+ * 52-week high on NIFTY 500). Each section shows that strategy's free money, from the journal.
  *
  *  - "preclose" (about 3:20 PM IST, weekdays): stocks only, today's unfinished candle. Buy alerts for the
  *    3:15–3:25 PM entry the backtest is based on (docs/research-preclose.md).
@@ -37,14 +41,15 @@ interface Plan {
   exec: Record<string, number>;
 }
 
-/** Stocks: the Dashboard's default setup ("Your rules" preset). ALERT_INDEX picks another universe, e.g. NIFTY200. */
-const stockPlan = (): Plan => ({
-  market: "stock",
-  index: process.env.ALERT_INDEX || "NIFTY50",
-  strategy: DEFAULT_STRATEGY_ID,
-  params: {},
-  exec: { ...defaultsOf(EXEC_PARAMS), ...RULE_PRESETS.find((p) => p.id === "yours")!.exec },
-});
+/** Stocks: one plan per strategy ("Your rules" sizing, its own ₹5L and stock list), as on the Dashboard. */
+const stockPlans = (): Plan[] =>
+  STOCK_PLANS.map((sp) => ({
+    market: "stock",
+    index: sp.index,
+    strategy: sp.strategy,
+    params: {},
+    exec: { ...defaultsOf(EXEC_PARAMS), ...RULE_PRESETS.find((p) => p.id === "yours")!.exec },
+  }));
 
 /** Crypto: the Dashboard's crypto section ("Your crypto rules"). */
 const cryptoPlan = (): Plan => ({
@@ -63,7 +68,8 @@ interface ScanOutcome {
   cutoff: string;
   market: MarketState;
   pricesAsOf: number | null;
-  failedSymbols: number;
+  /** Symbols whose candles did not load */
+  failed: string[];
   /** symbol|entryDate of every trade in the replay (to settle older pre-close signals) */
   tradeKeys: Set<string>;
   /** Symbols whose candles loaded: a symbol that failed must not count as "no longer a signal" */
@@ -73,7 +79,9 @@ interface ScanOutcome {
 const keyOf = (symbol: string, date: string) => `${symbol}|${date}`;
 
 async function scan(plan: Plan, live: boolean): Promise<ScanOutcome> {
-  const run = resolveRun(plan);
+  // No simulated capital limit: the replay's imaginary ₹5L would hide real signals whenever its own imaginary trades
+  // fill it. Your real free money (journal) decides instead, per signal ("fits" / "no money left").
+  const run = resolveRun({ ...plan, exec: { ...plan.exec, maxCapital: 0 } });
   const universe = await resolveUniverse(plan.index, []);
   const today = istNow().date;
   const res = await runUniverse(run, universe, addDays(today, -REPLAY_DAYS), today, { live });
@@ -81,7 +89,7 @@ async function scan(plan: Plan, live: boolean): Promise<ScanOutcome> {
   // Live: only signals on today's unfinished candle (on a holiday there is none, so nothing is reported).
   const found = results.filter((r) => r.status === "open" && (!live || r.provisional));
   return {
-    plan, found, cutoff, market: res.market, pricesAsOf: res.pricesAsOf, failedSymbols: res.errors.length,
+    plan, found, cutoff, market: res.market, pricesAsOf: res.pricesAsOf, failed: res.errors.map((e) => e.symbol),
     tradeKeys: new Set(res.trades.map((t) => keyOf(t.symbol, t.entryDate))),
     loaded: new Set(res.last.keys()),
   };
@@ -196,14 +204,37 @@ const price = (n: number, m: Market) => money(n, cur(m), n < 10 ? 4 : 2);
 const fmtDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const signed = (n: number, m: Market) => `${n >= 0 ? "+" : "−"}${money(Math.abs(n), cur(m))}`;
 
-function signalLine(r: SignalRow, m: Market, inJournal: Set<string>): string {
+function signalLine(r: SignalRow, m: Market, inJournal: Set<string>, note = ""): string {
   const verb = m === "crypto" ? (r.side === "short" ? "SHORT" : "LONG") : "BUY";
   const name = r.company && r.company !== r.symbol ? ` · ${esc(r.company)}` : "";
   const held = inJournal.has(r.symbol) ? " <i>(already in your trades)</i>" : "";
+  const value = m === "stock" ? ` (≈ ${money(r.qty * r.entry, "INR")})` : "";
   return [
-    `<b>${verb} ${esc(r.symbol)}</b>${name}${held}`,
-    `  Entry ~${price(r.entry, m)} · SL ${price(r.stopLoss, m)} (${num(r.riskPct, 1)}%) · Target ${price(r.target, m)} · Qty ${num(r.qty, m === "crypto" ? 4 : 0)}`,
+    `<b>${verb} ${esc(r.symbol)}</b>${name}${held}${note}`,
+    `  Entry ~${price(r.entry, m)} · SL ${price(r.stopLoss, m)} (${num(r.riskPct, 1)}%) · Target ${price(r.target, m)} · Qty ${num(r.qty, m === "crypto" ? 4 : 0)}${value}`,
   ].join("\n");
+}
+
+const lakh = (n: number) => `₹${num(n / 1e5, 2)}L`;
+
+/**
+ * Signal lines for one stock strategy, tightest stop first, each marked with whether that strategy's free money covers it.
+ * `elsewhere`: symbols the other stock strategies signalled too (one stock, one purchase).
+ */
+function stockSignalLines(rows: SignalRow[], free: number, held: Set<string>, elsewhere: Map<string, string>): string[] {
+  const sorted = [...rows].sort((a, b) => a.riskPct - b.riskPct);
+  const fits = fitSignals(sorted.map((r) => (held.has(r.symbol) ? Infinity : r.qty * r.entry)), free);
+  return sorted.map((r, i) => {
+    const also = elsewhere.get(r.symbol);
+    const notes = [held.has(r.symbol) ? "" : fits[i] ? " ✅ fits" : " ⛔ no money left in this account", also ? ` <i>(also a ${esc(also)} signal: buy it once)</i>` : ""];
+    return signalLine(r, "stock", held, notes.join(""));
+  });
+}
+
+function capitalText(plan: Plan, open: OpenTrade[]): { line: string; free: number } {
+  const c = strategyCapital(open, plan.strategy, STRATEGY_CAPITAL, MAX_PER_POSITION);
+  const room = c.free < 10000 ? "account full: no new buys until a trade closes" : `room for ${c.room} more full-size (${lakh(MAX_PER_POSITION)}) trade${c.room === 1 ? "" : "s"}`;
+  return { free: c.free, line: `💰 ${lakh(c.free)} free of ${lakh(c.total)} (${c.open} open trade${c.open === 1 ? "" : "s"}) · ${room}` };
 }
 
 function marketLine(s: ScanOutcome): string | null {
@@ -218,11 +249,29 @@ function marketLine(s: ScanOutcome): string | null {
 
 const istTime = (ms: number) => new Date(ms + 5.5 * 3600e3).toISOString().slice(11, 16);
 
-async function openSymbols(): Promise<Set<string>> {
-  if (!db) return new Set();
-  const rows = await db.select({ symbol: positions.symbol }).from(positions).where(eq(positions.status, "open"));
-  return new Set(rows.map((r) => r.symbol));
+interface OpenTrade { symbol: string; strategy: string; entryPrice: number; qty: number }
+
+async function openTrades(): Promise<OpenTrade[]> {
+  if (!db) return [];
+  return db.select({ symbol: positions.symbol, strategy: positions.strategy, entryPrice: positions.entryPrice, qty: positions.qty })
+    .from(positions).where(eq(positions.status, "open"));
 }
+
+/** For each stock strategy: symbols signalled by the OTHER stock strategies, with that strategy's name. */
+function crossSignals(found: { plan: Plan; rows: SignalRow[] }[]): Map<string, Map<string, string>> {
+  return new Map(found.map(({ plan }) => {
+    const other = new Map<string, string>();
+    for (const f of found) if (f.plan.strategy !== plan.strategy) for (const r of f.rows) other.set(r.symbol, planLabel(f.plan));
+    return [plan.strategy, other];
+  }));
+}
+
+/** Name a few failed symbols (often a new listing Yahoo has no data for yet); count them when many fail. */
+const failedText = (syms: string[]) =>
+  syms.length <= 3 ? `${esc(syms.join(", "))} could not be loaded (often a new listing with no data yet)` : `${syms.length} symbols failed to load`;
+
+const planLabel = (plan: Plan) => STOCK_PLANS.find((p) => p.strategy === plan.strategy)?.label ?? getStrategy(plan.strategy).name;
+const indexName = (plan: Plan) => getIndex(plan.index)?.name ?? plan.index;
 
 /** Error text for a message: shortened (a failed SQL query can be thousands of characters), then escaped. */
 const errText = (e: unknown) => {
@@ -250,27 +299,39 @@ async function deliver(mode: string, message: string): Promise<CheckResult> {
 }
 
 async function precloseCheck(): Promise<CheckResult> {
-  const plan = stockPlan();
   const problems: string[] = [];
-  let lines: string[] = [];
-  try {
-    const s = await scan(plan, true);
-    const { fresh } = await recordSafely(s, "provisional", problems);
-    if (s.failedSymbols) problems.push(`${s.failedSymbols} stocks failed to load`);
-    if (fresh.length) {
-      const held = await openSymbols();
-      const asOf = s.pricesAsOf ? `, prices as of ${istTime(s.pricesAsOf)}` : "";
-      lines = [
-        `<b>⏰ Pre-close signals · ${fmtDate(istNow().date)}${asOf}</b>`,
-        `${esc(getIndex(plan.index)?.name ?? plan.index)} · ${esc(getStrategy(plan.strategy).name)}`,
-        "",
-        ...fresh.flatMap((r) => [signalLine(r, "stock", held), ""]),
-        "Buy before 3:30 PM, then place the stop loss as an SL or GTT order with your broker.",
-        "Provisional: about 1 in 12 disappear by the close. The evening summary confirms them.",
-      ];
+  const trades = await openTrades().catch((e) => {
+    problems.push(`Could not read your trades (free money unknown): ${errText(e)}`);
+    return [] as OpenTrade[];
+  });
+  const held = new Set(trades.map((t) => t.symbol));
+  const done: { plan: Plan; rows: SignalRow[]; pricesAsOf: number | null }[] = [];
+  for (const plan of stockPlans()) {
+    try {
+      const s = await scan(plan, true);
+      const { fresh } = await recordSafely(s, "provisional", problems);
+      if (s.failed.length) problems.push(`${planLabel(plan)}: ${failedText(s.failed)}`);
+      done.push({ plan, rows: fresh, pricesAsOf: s.pricesAsOf });
+    } catch (e) {
+      problems.push(`${planLabel(plan)} scan failed: ${errText(e)}`);
     }
-  } catch (e) {
-    problems.push(`Stock scan failed: ${errText(e)}`);
+  }
+  const cross = crossSignals(done);
+  let lines: string[] = [];
+  if (done.some((d) => d.rows.length)) {
+    const times = done.map((d) => d.pricesAsOf).filter((t): t is number => t != null);
+    const asOf = times.length ? `, prices as of ${istTime(Math.min(...times))}` : "";
+    lines = [`<b>⏰ Pre-close signals · ${fmtDate(istNow().date)}${asOf}</b>`];
+    for (const d of done) {
+      if (!d.rows.length) continue;
+      const cap = capitalText(d.plan, trades);
+      lines.push("", `<b>${esc(planLabel(d.plan))} · ${esc(indexName(d.plan))}</b>`, cap.line, ...stockSignalLines(d.rows, cap.free, held, cross.get(d.plan.strategy)!));
+    }
+    lines.push(
+      "",
+      "Buy before 3:30 PM, then place the stop loss as an SL or GTT order with your broker. Each strategy pays from its own ₹5L.",
+      "Provisional: about 1 in 12 disappear by the close. The evening summary confirms them.",
+    );
   }
   if (problems.length) lines.push("", `<b>⚠️ Problems</b>`, ...problems.map((p) => `• ${p}`));
   const message = lines.join("\n").trim();
@@ -281,29 +342,51 @@ async function precloseCheck(): Promise<CheckResult> {
 async function closeCheck(): Promise<CheckResult> {
   const problems: string[] = [];
   const out: string[] = [`<b>📊 Daily check · ${fmtDate(istNow().date)}</b>`];
-  const held = await openSymbols().catch(() => new Set<string>());
+  const trades = await openTrades().catch((e) => {
+    problems.push(`Could not read your trades (free money unknown): ${errText(e)}`);
+    return [] as OpenTrade[];
+  });
+  const held = new Set(trades.map((t) => t.symbol));
 
   // NSE is shut on weekends: the stock scan would only repeat Friday. Crypto trades every day.
   const istDay = new Date(Date.now() + 5.5 * 3600e3).getUTCDay();
   const weekend = istDay === 0 || istDay === 6;
   if (weekend) out.push("", "<b>Stocks</b>", "Market closed today (weekend). Nothing new since the last trading day.");
 
-  for (const plan of weekend ? [cryptoPlan()] : [stockPlan(), cryptoPlan()]) {
-    const m = plan.market;
-    const title = m === "crypto" ? "Crypto · 20-day breakout" : `Stocks · ${esc(getIndex(plan.index)?.name ?? plan.index)} · ${esc(getStrategy(plan.strategy).name)}`;
-    out.push("", `<b>${title}</b>`);
+  // Scan everything first, so each stock section can flag a stock the other strategy signalled too.
+  const plans = weekend ? [cryptoPlan()] : [...stockPlans(), cryptoPlan()];
+  // One after another: parallel 500-stock downloads risk Yahoo throttling.
+  const scanned: { plan: Plan; s?: ScanOutcome; rec?: Recorded; error?: unknown }[] = [];
+  for (const plan of plans) {
     try {
       const s = await scan(plan, false);
-      const rec = await recordSafely(s, "confirmed", problems);
+      scanned.push({ plan, s, rec: await recordSafely(s, "confirmed", problems) });
+    } catch (e) {
+      scanned.push({ plan, error: e });
+    }
+  }
+  const cross = crossSignals(scanned.filter((x) => x.plan.market === "stock" && x.rec).map((x) => ({ plan: x.plan, rows: [...x.rec!.fresh, ...x.rec!.confirmed] })));
+
+  for (const { plan, s, rec, error } of scanned) {
+    const m = plan.market;
+    const title = m === "crypto" ? "Crypto · 20-day breakout" : `Stocks · ${esc(planLabel(plan))} · ${esc(indexName(plan))}`;
+    out.push("", `<b>${title}</b>`);
+    try {
+      if (error || !s || !rec) throw error;
       const ml = marketLine(s);
       if (ml) out.push(ml);
+      const cap = m === "stock" ? capitalText(plan, trades) : null;
+      if (cap) out.push(cap.line);
+      const lines = (rows: SignalRow[], free: number) => (cap ? stockSignalLines(rows, free, held, cross.get(plan.strategy) ?? new Map()) : rows.map((r) => signalLine(r, m, held)));
       const candle = m === "crypto" ? `daily candle of ${fmtDate(s.cutoff)} (closed 05:30 IST)` : `candle of ${fmtDate(s.cutoff)}`;
       if (rec.confirmed.length) {
-        out.push("", `✅ Confirmed at the close (the pre-close alert was right):`, ...rec.confirmed.map((r) => signalLine(r, m, held)));
+        out.push("", `✅ Confirmed at the close (the pre-close alert was right):`, ...lines(rec.confirmed, cap?.free ?? 0));
       }
       if (rec.fresh.length) {
         const note = m === "stock" && rec.precloseRan ? " <i>(not seen at 3:20 PM; the backtest buys at the close, so check the gap at tomorrow's open)</i>" : "";
-        out.push("", `🟢 New signals on the ${candle}${note}:`, ...rec.fresh.map((r) => signalLine(r, m, held)));
+        // Money a pre-close buy (confirmed above) would already use is not free for these.
+        const spent = rec.confirmed.filter((r) => !held.has(r.symbol)).reduce((a, r) => a + r.qty * r.entry, 0);
+        out.push("", `🟢 New signals on the ${candle}${note}:`, ...lines(rec.fresh, Math.max(0, (cap?.free ?? 0) - spent)));
       }
       const label = (d: SignalRecord) => (d.signalDate === s.cutoff ? esc(d.symbol) : `${esc(d.symbol)} (${fmtDate(d.signalDate)})`);
       if (rec.lateConfirmed.length) {
@@ -313,7 +396,7 @@ async function closeCheck(): Promise<CheckResult> {
         out.push("", `⚠️ No longer a signal at the close: ${rec.dropped.map(label).join(", ")}. If you bought one, keep its stop loss and let it run.`);
       }
       if (!rec.fresh.length && !rec.confirmed.length && !rec.lateConfirmed.length && !rec.dropped.length) out.push(`No new signals on the ${candle}.`);
-      if (s.failedSymbols) problems.push(`${m === "crypto" ? "Crypto" : "Stocks"}: ${s.failedSymbols} symbols failed to load`);
+      if (s.failed.length) problems.push(`${m === "crypto" ? "Crypto" : planLabel(plan)}: ${failedText(s.failed)}`);
     } catch (e) {
       problems.push(`${m === "crypto" ? "Crypto" : "Stock"} scan failed: ${errText(e)}`);
       out.push("Scan failed (see below).");
@@ -349,7 +432,7 @@ async function closeCheck(): Promise<CheckResult> {
 
 export async function runDailyCheck(mode: "preclose" | "close" | "test"): Promise<CheckResult> {
   if (mode === "test") {
-    const message = "✅ Swing alerts are connected. You will get a summary every evening and buy alerts at about 3:20 PM on trading days.";
+    const message = `✅ Swing alerts are connected. You will get a summary every evening and buy alerts at about 3:20 PM on trading days for: ${STOCK_PLANS.map((p) => `${p.label} (${getIndex(p.index)?.name ?? p.index}, own ₹5L)`).join(", ")}.`;
     return deliver(mode, message);
   }
   return mode === "preclose" ? precloseCheck() : closeCheck();

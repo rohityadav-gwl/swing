@@ -7,13 +7,16 @@ import { StrategyPanel } from "./StrategyPanel";
 import { MarketSwitch, marketOf, universeFor } from "./MarketSwitch";
 import { BacktestResults, type BacktestData } from "./BacktestResults";
 import { useRunConfig } from "./useRunConfig";
+import { defaultIndexFor } from "./presets";
+import { DEFAULT_STRATEGY_ID } from "@/strategies";
 import { FlaskConical } from "lucide-react";
 import { DateRangePicker, presetRange, type DateRange } from "./ui/DateRangePicker";
 
 
 export function Backtester() {
-  const cfg = useRunConfig();
-  const [universe, setUniverse] = useState<Universe>({ index: "NIFTY50", sectors: [] });
+  // Each stock strategy has its own default list (SMA bounce: NIFTY 50, 52-week high: NIFTY 500).
+  const [universe, setUniverse] = useState<Universe>({ index: defaultIndexFor(DEFAULT_STRATEGY_ID), sectors: [] });
+  const cfg = useRunConfig((id) => setUniverse({ index: defaultIndexFor(id), sectors: [] }));
   const [range, setRange] = useState<DateRange>(() => presetRange("3Y"));
   const { from, to } = range;
   const [running, setRunning] = useState(false);

@@ -8,6 +8,8 @@ import { StrategyPanel } from "./StrategyPanel";
 import { MarketSwitch, marketOf, universeFor } from "./MarketSwitch";
 import { NumField } from "./NumField";
 import { useRunConfig } from "./useRunConfig";
+import { defaultIndexFor } from "./presets";
+import { DEFAULT_STRATEGY_ID } from "@/strategies";
 import { inPreCloseWindow } from "@/lib/session";
 import { TradeModal, type TradeDraft } from "./TradeModal";
 import { Zap } from "lucide-react";
@@ -67,8 +69,9 @@ const REASON_LABEL: Record<string, string> = {
 };
 
 export function Scanner() {
-  const cfg = useRunConfig();
-  const [universe, setUniverse] = useState<Universe>({ index: "NIFTY50", sectors: [] });
+  // Each stock strategy has its own default list (SMA bounce: NIFTY 50, 52-week high: NIFTY 500).
+  const [universe, setUniverse] = useState<Universe>({ index: defaultIndexFor(DEFAULT_STRATEGY_ID), sectors: [] });
+  const cfg = useRunConfig((id) => setUniverse({ index: defaultIndexFor(id), sectors: [] }));
   const [lastBars, setLastBars] = useState(1);
   // Pre-close mode: include today's unfinished candle. On by default between 3:00 and 3:30 PM IST.
   const [live, setLive] = useState(() => inPreCloseWindow());

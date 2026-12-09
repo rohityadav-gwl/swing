@@ -175,7 +175,12 @@ export async function runUniverse(run: ResolvedRun, universe: Constituent[], fro
     provisional: provisionalCount,
     pricesAsOf: (() => {
       if (!live) return null;
-      const t = Math.min(...universe.map((u) => lastPriceTime.get(u.symbol) ?? Infinity));
+      const times = universe.map((u) => lastPriceTime.get(u.symbol)).filter((t): t is number => t != null);
+      // Oldest price among stocks that traded today: one suspended stock (no trade since yesterday) must not make
+      // a 500-stock scan look hours old. Today's 09:15 IST = 03:45 UTC.
+      const open = Date.parse(`${new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)}T03:45:00Z`);
+      const today = times.filter((t) => t >= open);
+      const t = Math.min(...(today.length ? today : times));
       return Number.isFinite(t) ? t : null;
     })(),
   };

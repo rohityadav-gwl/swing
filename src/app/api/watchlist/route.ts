@@ -11,6 +11,8 @@ import { WATCH_HORIZON } from "@/strategies/helpers";
 const bodySchema = universeSchema.extend({
   /** Max stocks per strategy */
   limit: z.coerce.number().int().min(1).max(100).default(15),
+  /** Only this strategy (each stock strategy has its own stock list); empty = all */
+  strategy: z.string().optional(),
 });
 
 export const maxDuration = 300;
@@ -23,7 +25,7 @@ export const maxDuration = 300;
 export async function POST(req: Request) {
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: z.prettifyError(parsed.error) }, { status: 400 });
-  const { index, sectors, limit } = parsed.data;
+  const { index, sectors, limit, strategy } = parsed.data;
 
   let universe;
   try {
@@ -33,7 +35,8 @@ export async function POST(req: Request) {
   }
 
   const crypto = universe.length > 0 && universe.every((u) => isCryptoSymbol(u.symbol));
-  const strategies = strategiesFor(crypto).filter((s) => s.watch);
+  const strategies = strategiesFor(crypto).filter((s) => s.watch && (!strategy || s.id === strategy));
+  if (!strategies.length) return Response.json({ error: `No watchlist for strategy "${strategy}"` }, { status: 400 });
   const from = addDays(istNow().date, -Math.ceil(Math.max(...strategies.map((s) => s.warmupBars(defaultsOf(s.params)))) * 1.6 + 30));
   const errors: { symbol: string; error: string }[] = [];
   const lists = new Map(strategies.map((s) => [s.id, [] as unknown[]]));

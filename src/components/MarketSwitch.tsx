@@ -5,6 +5,7 @@ import type { Universe } from "./UniversePicker";
 
 export type Market = "stock" | "crypto";
 
+/** Switching back to stocks resets to the default strategy (SMA bounce), whose list is NIFTY 50. */
 export const STOCK_UNIVERSE: Universe = { index: "NIFTY50", sectors: [] };
 export const CRYPTO_UNIVERSE: Universe = { index: "CRYPTO", sectors: [] };
 export const marketOf = (u: Universe): Market => (u.index === "CRYPTO" ? "crypto" : "stock");

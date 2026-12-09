@@ -1,6 +1,6 @@
 # Trading plan for a ₹5 lakh account
 
-These are now the app's default settings.
+These are now the app's default settings. **Each stock strategy is its own ₹5L account** (₹10L in total for SMA bounce + 52-week high): its own capital, its own risk per trade and its own stock list. The Dashboard and the Telegram alerts show each strategy's free money separately.
 
 | Setting | Value | Why |
 |---|---|---|
@@ -11,7 +11,7 @@ These are now the app's default settings.
 | Target | 1:2 | |
 | Market filter | NIFTY 50 above its 50-day SMA | Most consistent protection (docs/research-protection.md) |
 | Charges | 0.25% round trip | Realistic for delivery trades in India |
-| Stocks | NIFTY 200 | Liquid. Small caps had single gap-down losses of ₹37k–75k |
+| Stocks | SMA bounce: **NIFTY 50** · 52-week high: **NIFTY 500** | See "Which stock list" below |
 
 ## Backtest, 2017 to Nov 2026, NIFTY 200
 Four sizing plans, both strategies. Full output is in `docs/plan-5-lakh-output.txt`. "Per year" is the average yearly profit as a % of ₹5L, not compounded.
@@ -26,6 +26,23 @@ Four sizing plans, both strategies. Full output is in `docs/plan-5-lakh-output.t
 | | ₹5,000 risk, max ₹1L | ₹9.26L | 18.7% | ₹1.30L (26%) | 2 | 16 trades, −₹79k |
 
 SMA bounce with the default plan, year by year (% of ₹5L): 2017 +25.0 · 2018 **−8.2** · 2019 +12.0 · 2020 +23.5 · 2021 +47.0 · 2022 +4.6 · 2023 +31.9 · 2024 +20.9 · 2025 +12.8 · 2026 +15.6.
+
+## Which stock list (universe test, Dec 2026)
+Each strategy alone, ₹5L, "Your rules", today's index members. Profit / worst fall:
+
+| | 2017–22 | 2023–26 |
+|---|---|---|
+| SMA bounce · **NIFTY 50** | ₹5.59L / ₹0.62L | ₹2.82L / ₹0.59L |
+| SMA bounce · NIFTY 200 | ₹5.45L / ₹0.79L | ₹3.98L / ₹0.71L |
+| SMA bounce · NIFTY 500 | ₹5.38L / ₹1.35L | ₹3.23L / ₹1.04L |
+| 52-week high · NIFTY 50 | ₹3.80L / ₹0.96L | ₹0.56L / ₹1.17L |
+| 52-week high · NIFTY 200 | ₹6.44L / ₹1.30L | ₹2.88L / ₹1.03L |
+| 52-week high · **NIFTY 500** | ₹7.11L / ₹0.64L | ₹3.43L / ₹1.18L |
+
+- SMA bounce: bigger lists added risk, not profit. On NIFTY 500 one small cap (CGCL, Dec 2023) gapped through its stop for a ₹74,775 loss in one trade.
+- 52-week high: NIFTY 50 is too small (2.8% a year in 2023–26). NIFTY 500 beat it in both periods, also when busy days are filled in random order instead of tightest stop first.
+- Money in trades: about 67% on average for SMA bounce on NIFTY 50, about 78% for the 52-week high on NIFTY 500. The rest is mostly the market filter: NIFTY is below its 50-SMA on about a third of days, so no new buys.
+- NIFTY 500 uses today's members, which flatters a breakout strategy most (stocks that rose into the index are included). Liquidity is fine: the thinnest NIFTY 500 stock trades about ₹5 Cr a day against a ₹1L position.
 
 ## Expect less in real trading
 - **Survivorship bias:** the backtest uses today's index members, so stocks that crashed out of the index are missing.

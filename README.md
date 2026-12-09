@@ -83,7 +83,7 @@ All of these values can be changed in the UI.
 Yahoo is unofficial and can rate-limit. The app caches candles in Postgres, so each stock is downloaded once and then only the last few days are refreshed (every 2 hours). To switch to an official free feed later, replace `src/lib/yahoo.ts`. Broker APIs such as Upstox, Angel One SmartAPI and Dhan give free historical candles with an account.
 
 ## Daily alerts on Telegram (runs without the app open)
-`GET /api/cron/daily` ([src/lib/daily-check.ts](src/lib/daily-check.ts)) scans with the Dashboard's setup, saves signals in the `signals` table, closes journal trades whose stop loss or target was touched, and sends a Telegram message.
+`GET /api/cron/daily` ([src/lib/daily-check.ts](src/lib/daily-check.ts)) scans every stock strategy on its own list, each with its own ₹5L account (SMA bounce on NIFTY 50, 52-week high on NIFTY 500; `STOCK_PLANS` in [src/components/presets.ts](src/components/presets.ts)), shows each strategy's free money from the journal and marks which signals it can still afford, saves signals in the `signals` table, closes journal trades whose stop loss or target was touched, and sends a Telegram message.
 
 | Mode | When | What it does |
 |---|---|---|
@@ -96,7 +96,7 @@ Every call needs the header `Authorization: Bearer <CRON_SECRET>` (Vercel Cron s
 Setup:
 1. In Telegram, message **@BotFather**, send `/newbot`, and copy the token. Open your new bot and press **Start**.
 2. Open `https://api.telegram.org/bot<TOKEN>/getUpdates` and copy `"chat":{"id":…}`.
-3. Vercel → Settings → Environment Variables: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CRON_SECRET` (a long random string, e.g. `openssl rand -hex 32`). Optional: `ALERT_INDEX` (default `NIFTY50`). Redeploy.
+3. Vercel → Settings → Environment Variables: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CRON_SECRET` (a long random string, e.g. `openssl rand -hex 32`). Redeploy. (`ALERT_INDEX` is no longer used: each strategy has its own list.)
 4. Test: `curl -H "Authorization: Bearer $CRON_SECRET" "https://<your-app>/api/cron/daily?mode=test"`.
 5. Pre-close alerts: on cron-job.org (free), create a job for `https://<your-app>/api/cron/daily?mode=preclose`, schedule 15:20 Mon–Fri, time zone Asia/Kolkata, request header `Authorization: Bearer <CRON_SECRET>`.
 

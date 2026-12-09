@@ -5,14 +5,19 @@ import { CheckCircle2, ChartLine, RefreshCw, ScanSearch, Zap } from "lucide-reac
 import { money, num } from "@/lib/format";
 import { getIndex } from "@/lib/indices";
 import type { Quote } from "@/lib/quotes";
+import type { StrategyCapital } from "@/lib/strategy-capital";
 import { presetsFor } from "../presets";
 import { UniversePicker, type Universe } from "../UniversePicker";
 import { Segmented } from "../ui/Segmented";
 import type { ScanData, ScanHit } from "./types";
 
 export function SignalsPanel({
-  universe, setUniverse, lastBars, setLastBars, presetId, setPresetId, scan, loading, error, reload, quotes, openSymbols, onTake, crypto = false,
+  universe, setUniverse, lastBars, setLastBars, presetId, setPresetId, scan, loading, error, reload, quotes, openSymbols, onTake, crypto = false, title, capital,
 }: {
+  /** Card title, e.g. the strategy name (default "Signals") */
+  title?: string;
+  /** This strategy's own account: money free for new trades */
+  capital?: StrategyCapital;
   /** Crypto mode: $ amounts, long/short labels, crypto presets, no journal button */
   crypto?: boolean;
   universe: Universe;
@@ -35,11 +40,17 @@ export function SignalsPanel({
   return (
     <div className="card min-w-0 space-y-3">
       <div className="flex items-center gap-2">
-        <h2 className="card-title"><ScanSearch className="size-4 text-emerald-600" />{crypto ? "Crypto signals" : "Signals"}</h2>
+        <h2 className="card-title"><ScanSearch className="size-4 text-emerald-600" />{crypto ? "Crypto signals" : title ? `Signals · ${title}` : "Signals"}</h2>
         {scan && <span className="badge badge-slate">{actionable.length} active</span>}
         <button className="btn-ghost ml-auto p-1.5" onClick={reload} title="Rescan"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button>
       </div>
 
+      {capital && (
+        <div className={`rounded-lg px-3 py-2 text-xs ${capital.free < 10000 ? "bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300" : "bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300"}`}>
+          <b>{money(capital.free, "INR")}</b> free of {money(capital.total, "INR")} in this strategy ({capital.open} open)
+          {capital.free < 10000 ? ": account full, no new buys until a trade closes." : `: room for ${capital.room} more full-size trade${capital.room === 1 ? "" : "s"}.`}
+        </div>
+      )}
       <UniversePicker value={universe} onChange={setUniverse} compact />
       <div className="flex flex-wrap items-center gap-2">
         <Segmented size="xs" options={[{ value: 1, label: "Today" }, { value: 3, label: "3 days" }, { value: 5, label: "1 week" }, { value: 10, label: "2 weeks" }]} value={lastBars} onChange={setLastBars} />

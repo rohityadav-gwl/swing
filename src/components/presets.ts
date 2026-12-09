@@ -17,6 +17,24 @@ export const RULE_PRESETS: { id: string; label: string; hint: string; exec: Para
 ];
 
 /**
+ * Each stock strategy runs as its own account: its own ₹5L ("Your rules" sizing) and its own stock list.
+ * Lists from the universe test (Dec 2026, 2017–22 and 2023–26 checked separately, ₹5L each):
+ *  - SMA bounce: NIFTY 50. Bigger lists added risk, not profit; on NIFTY 500 one small-cap gap cost ₹75k in a single trade.
+ *  - 52-week high: NIFTY 500. On NIFTY 50 it made 2.8% a year in 2023–26; NIFTY 500 beat it in both periods.
+ */
+export const STOCK_PLANS: { strategy: string; index: string; label: string }[] = [
+  { strategy: "sma-bounce", index: "NIFTY50", label: "SMA bounce" },
+  { strategy: "breakout-52w", index: "NIFTY500", label: "52-week high" },
+];
+
+/** The stock list a strategy runs on by default (NIFTY 50 for anything without its own plan). */
+export const defaultIndexFor = (strategyId: string) => STOCK_PLANS.find((p) => p.strategy === strategyId)?.index ?? "NIFTY50";
+
+/** Capital of one strategy's account (every stock plan uses "Your rules": ₹5L). */
+export const STRATEGY_CAPITAL = MY_PLAN.maxCapital;
+export const MAX_PER_POSITION = MY_PLAN.capitalPerTrade;
+
+/**
  * Your $1,000 crypto plan (scripts/research-crypto.ts): daily 20-day breakout, LONG and SHORT — longs only while
  * BTC is above its 50-SMA, shorts only while below — book half at 1:2 and trail the rest on the 20-EMA.
  * Every key the crypto engine uses is set, so switching from stocks never leaves stock settings behind.

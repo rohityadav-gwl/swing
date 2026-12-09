@@ -7,8 +7,11 @@ import type { Params } from "@/engine/types";
 import { DEFAULT_STRATEGY_ID, getStrategy } from "@/strategies";
 import { CRYPTO_PRESETS, CRYPTO_STRATEGY } from "./presets";
 
-/** Strategy id + its params + engine params, with defaults reset when the strategy changes. */
-export function useRunConfig() {
+/**
+ * Strategy id + its params + engine params, with defaults reset when the strategy changes.
+ * `onStrategy` is told about a stock strategy picked by the user (e.g. to switch to that strategy's stock list).
+ */
+export function useRunConfig(onStrategy?: (id: string) => void) {
   const [strategyId, setStrategyId] = useState(DEFAULT_STRATEGY_ID);
   const [params, setParams] = useState<Params>(() => defaultsOf(getStrategy(DEFAULT_STRATEGY_ID).params));
   const [exec, setExec] = useState<Params>(() => defaultsOf(EXEC_PARAMS));
@@ -25,6 +28,7 @@ export function useRunConfig() {
     setStrategy(id: string) {
       setStrategyId(id);
       setParams(defaultsOf(getStrategy(id).params));
+      if (!crypto) onStrategy?.(id);
     },
     /** Switch between the stock and crypto setups when the universe changes market (no-op otherwise). */
     setMarket(isCrypto: boolean) {
