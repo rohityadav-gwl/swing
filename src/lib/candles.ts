@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gte, sql } from "drizzle-orm";
+import { and, asc, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { candles as candlesTable, symbolSync } from "@/db/schema";
 import { fetchCryptoDaily, isCryptoSymbol } from "./crypto";
@@ -23,25 +23,13 @@ function mergeCandles(a: Candle[], b: Candle[]): Candle[] {
   return [...map.values()].sort((x, y) => x.date.localeCompare(y.date));
 }
 
-async function upsert(symbol: string, rows: Candle[]) {
-  if (!db || !rows.length) return;
-  for (let i = 0; i < rows.length; i += 1000) {
-    const chunk = rows.slice(i, i + 1000).map((r) => ({ symbol, ...r }));
-    await db
-      .insert(candlesTable)
-      .values(chunk)
-      .onConflictDoUpdate({
-        target: [candlesTable.symbol, candlesTable.date],
-        set: {
-          open: sql`excluded.open`,
-          high: sql`excluded.high`,
-          low: sql`excluded.low`,
-          close: sql`excluded.close`,
-          volume: sql`excluded.volume`,
-        },
-      });
-  }
-}
+const UPSERT_SET = {
+  open: sql`excluded.open`,
+  high: sql`excluded.high`,
+  low: sql`excluded.low`,
+  close: sql`excluded.close`,
+  volume: sql`excluded.volume`,
+};
 
 /** Download daily candles from the right source: Binance data mirror for crypto, Yahoo for NSE. */
 function fetchDaily(symbol: string, from: string): Promise<Candle[]> {
@@ -73,56 +61,124 @@ export function isStale(syncedAtMs: number, maxAgeMs: number, nowMs = Date.now()
  * `maxAgeMs` (default 2 h): pass ~60 s for a live pre-close scan.
  */
 export async function getCandles(symbol: string, from: string, opts: { maxAgeMs?: number } = {}): Promise<Candle[]> {
-  const crypto = isCryptoSymbol(symbol);
-  const maxAge = opts.maxAgeMs ?? (crypto ? CRYPTO_STALE_MS : STALE_MS);
-  // Crypto: data synced on an earlier UTC day holds that day's unfinished candle, which is final now (00:00 UTC close).
-  const stale = (syncedAtMs: number) =>
-    crypto ? Date.now() - syncedAtMs > maxAge || new Date(syncedAtMs).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10) : isStale(syncedAtMs, maxAge);
+  const { rows, errors } = await getCandlesMany([symbol], from, opts);
+  const err = errors.get(symbol);
+  if (err) throw err;
+  return rows.get(symbol) ?? [];
+}
+
+/** Downloads at once from Yahoo / Binance (Yahoo handles 32 at once without throttling; 8 kept a 500-stock scan slow). */
+const FETCH_CONCURRENCY = 16;
+/** Symbols per candle read, and rows per insert (7 values a row, well under Postgres' 65,535 parameters). */
+const READ_CHUNK = 100;
+const WRITE_CHUNK = 5000;
+
+/**
+ * getCandles for many symbols at once, with a few database round trips in all instead of four per symbol:
+ * one read of the sync table, parallel downloads for the stale symbols only, batched writes, chunked reads.
+ * Per symbol: either its candles (`rows`) or why they could not be loaded (`errors`).
+ */
+export async function getCandlesMany(
+  symbols: string[],
+  from: string,
+  opts: { maxAgeMs?: number } = {},
+): Promise<{ rows: Map<string, Candle[]>; errors: Map<string, Error> }> {
+  const rows = new Map<string, Candle[]>();
+  const errors = new Map<string, Error>();
+  const unique = [...new Set(symbols)];
+  const stale = (symbol: string, syncedAtMs: number) => {
+    const crypto = isCryptoSymbol(symbol);
+    const maxAge = opts.maxAgeMs ?? (crypto ? CRYPTO_STALE_MS : STALE_MS);
+    // Crypto: data synced on an earlier UTC day holds that day's unfinished candle, which is final now (00:00 UTC close).
+    return crypto
+      ? Date.now() - syncedAtMs > maxAge || new Date(syncedAtMs).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10)
+      : isStale(syncedAtMs, maxAge);
+  };
+
   if (!db) {
-    let entry = memory.get(symbol);
-    if (!entry || entry.firstDate > from) {
-      const rows = await fetchDaily(symbol, from);
-      entry = { firstDate: from, syncedAt: Date.now(), rows: mergeCandles(entry?.rows ?? [], rows) };
-      memory.set(symbol, entry);
-    } else if (stale(entry.syncedAt)) {
-      const last = entry.rows.at(-1)?.date ?? from;
-      const rows = await fetchDaily(symbol, addDays(last, -7));
-      entry = { ...entry, syncedAt: Date.now(), rows: mergeCandles(entry.rows, rows) };
-      memory.set(symbol, entry);
+    await mapLimit(unique, FETCH_CONCURRENCY, async (symbol) => {
+      try {
+        let entry = memory.get(symbol);
+        if (!entry || entry.firstDate > from) {
+          const fetched = await fetchDaily(symbol, from);
+          entry = { firstDate: from, syncedAt: Date.now(), rows: mergeCandles(entry?.rows ?? [], fetched) };
+          memory.set(symbol, entry);
+        } else if (stale(symbol, entry.syncedAt)) {
+          const last = entry.rows.at(-1)?.date ?? from;
+          const fetched = await fetchDaily(symbol, addDays(last, -7));
+          entry = { ...entry, syncedAt: Date.now(), rows: mergeCandles(entry.rows, fetched) };
+          memory.set(symbol, entry);
+        }
+        rows.set(symbol, entry.rows.filter((c) => c.date >= from));
+      } catch (e) {
+        errors.set(symbol, e as Error);
+      }
+    });
+    return { rows, errors };
+  }
+  const conn = db;
+
+  const syncs = new Map<string, typeof symbolSync.$inferSelect>();
+  for (let i = 0; i < unique.length; i += READ_CHUNK) {
+    const part = await conn.select().from(symbolSync).where(inArray(symbolSync.symbol, unique.slice(i, i + READ_CHUNK)));
+    for (const s of part) syncs.set(s.symbol, s);
+  }
+
+  const todo: { symbol: string; fetchFrom: string; firstDate: string }[] = [];
+  for (const symbol of unique) {
+    const sync = syncs.get(symbol);
+    if (!sync || sync.firstDate > from) todo.push({ symbol, fetchFrom: from, firstDate: from });
+    else if (stale(symbol, sync.syncedAt.getTime())) todo.push({ symbol, fetchFrom: addDays(sync.lastDate, -7), firstDate: sync.firstDate });
+  }
+
+  const downloaded: { symbol: string; firstDate: string; rows: Candle[] }[] = [];
+  await mapLimit(todo, FETCH_CONCURRENCY, async (t) => {
+    try {
+      downloaded.push({ symbol: t.symbol, firstDate: t.firstDate, rows: await fetchDaily(t.symbol, t.fetchFrom) });
+    } catch (e) {
+      errors.set(t.symbol, e as Error);
     }
-    return entry.rows.filter((c) => c.date >= from);
+  });
+
+  if (downloaded.length) {
+    const all = downloaded.flatMap((d) => d.rows.map((r) => ({ symbol: d.symbol, ...r })));
+    for (let i = 0; i < all.length; i += WRITE_CHUNK) {
+      await conn
+        .insert(candlesTable)
+        .values(all.slice(i, i + WRITE_CHUNK))
+        .onConflictDoUpdate({ target: [candlesTable.symbol, candlesTable.date], set: UPSERT_SET });
+    }
+    const now = new Date();
+    const values = downloaded.map((d) => {
+      const prev = syncs.get(d.symbol)?.lastDate;
+      const lastDate = d.rows.at(-1)?.date ?? prev ?? from;
+      return { symbol: d.symbol, firstDate: d.firstDate, lastDate: prev && prev > lastDate ? prev : lastDate, syncedAt: now };
+    });
+    await conn.insert(symbolSync).values(values).onConflictDoUpdate({
+      target: symbolSync.symbol,
+      set: { firstDate: sql`excluded.first_date`, lastDate: sql`excluded.last_date`, syncedAt: sql`excluded.synced_at` },
+    });
   }
 
-  const [sync] = await db.select().from(symbolSync).where(eq(symbolSync.symbol, symbol));
-  let fetchFrom: string | null = null;
-  let firstDate = sync?.firstDate ?? from;
-  if (!sync || sync.firstDate > from) {
-    fetchFrom = from;
-    firstDate = from;
-  } else if (stale(sync.syncedAt.getTime())) {
-    fetchFrom = addDays(sync.lastDate, -7);
+  const ok = unique.filter((s) => !errors.has(s));
+  for (const s of ok) rows.set(s, []);
+  for (let i = 0; i < ok.length; i += READ_CHUNK) {
+    const part = await conn
+      .select({
+        symbol: candlesTable.symbol,
+        date: candlesTable.date,
+        open: candlesTable.open,
+        high: candlesTable.high,
+        low: candlesTable.low,
+        close: candlesTable.close,
+        volume: candlesTable.volume,
+      })
+      .from(candlesTable)
+      .where(and(inArray(candlesTable.symbol, ok.slice(i, i + READ_CHUNK)), gte(candlesTable.date, from)))
+      .orderBy(asc(candlesTable.symbol), asc(candlesTable.date));
+    for (const { symbol, ...c } of part) rows.get(symbol)!.push(c);
   }
-
-  if (fetchFrom) {
-    const rows = await fetchDaily(symbol, fetchFrom);
-    await upsert(symbol, rows);
-    const lastDate = rows.at(-1)?.date ?? sync?.lastDate ?? from;
-    const values = { symbol, firstDate, lastDate: sync && sync.lastDate > lastDate ? sync.lastDate : lastDate, syncedAt: new Date() };
-    await db.insert(symbolSync).values(values).onConflictDoUpdate({ target: symbolSync.symbol, set: values });
-  }
-
-  return db
-    .select({
-      date: candlesTable.date,
-      open: candlesTable.open,
-      high: candlesTable.high,
-      low: candlesTable.low,
-      close: candlesTable.close,
-      volume: candlesTable.volume,
-    })
-    .from(candlesTable)
-    .where(and(eq(candlesTable.symbol, symbol), gte(candlesTable.date, from)))
-    .orderBy(asc(candlesTable.date));
+  return { rows, errors };
 }
 
 /** Current date and time in IST. */

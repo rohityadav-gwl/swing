@@ -7,7 +7,7 @@ import { parseParams } from "@/engine/params";
 import { sma, toPoints } from "@/engine/indicators";
 import type { Blocked, Candle, Evaluation, Params } from "@/engine/types";
 import { getStrategy, type Strategy } from "@/strategies";
-import { addDays, completedOnly, getCandles, hasUnfinishedToday, mapLimit } from "./candles";
+import { addDays, completedOnly, getCandles, getCandlesMany, hasUnfinishedToday, mapLimit } from "./candles";
 import type { Candle as RawCandle } from "./types";
 import { lastPriceTime } from "./yahoo";
 import { CRYPTO_MARKET_SYMBOL, fetchFundingByDay, hasUnfinishedUtcToday, isCryptoSymbol, withFundingFallback } from "./crypto";
@@ -73,8 +73,15 @@ export const PRECLOSE_VOLUME_SHARE = 0.92;
  *  - live:   includes today's unfinished candle (fresh within 60 s) with its volume projected to a full day
  */
 async function loadCandles(symbol: string, from: string, live: boolean): Promise<{ candles: RawCandle[]; provisional: boolean }> {
-  if (!live) return { candles: completedOnly(await getCandles(symbol, from), symbol), provisional: false };
-  const rows = await getCandles(symbol, from, { maxAgeMs: 60_000 });
+  return prepare(symbol, await getCandles(symbol, from, live ? { maxAgeMs: LIVE_MAX_AGE } : {}), live);
+}
+
+/** A live scan uses prices at most this old. */
+const LIVE_MAX_AGE = 60_000;
+
+/** loadCandles' rules applied to rows already loaded (see getCandlesMany). */
+function prepare(symbol: string, rows: RawCandle[], live: boolean): { candles: RawCandle[]; provisional: boolean } {
+  if (!live) return { candles: completedOnly(rows, symbol), provisional: false };
   // Crypto: the day closes at 00:00 UTC; the unfinished candle is used as-is (no volume projection researched yet).
   if (isCryptoSymbol(symbol)) return { candles: rows, provisional: hasUnfinishedUtcToday(rows) };
   if (!hasUnfinishedToday(rows)) return { candles: rows, provisional: false };
@@ -149,9 +156,13 @@ export async function runUniverse(run: ResolvedRun, universe: Constituent[], fro
   const last: UniverseResult["last"] = new Map();
   const candidates: Candidate[] = [];
 
+  // All symbols' candles in a few database round trips (one by one, a 500-stock scan ran past the 300 s limit).
+  const loaded = await getCandlesMany(universe.map((u) => u.symbol), dataFrom, live ? { maxAgeMs: LIVE_MAX_AGE } : {});
   await mapLimit(universe, 8, async (u) => {
     try {
-      const { candles, provisional } = await loadCandles(u.symbol, dataFrom, live);
+      const err = loaded.errors.get(u.symbol);
+      if (err) throw err;
+      const { candles, provisional } = prepare(u.symbol, loaded.rows.get(u.symbol) ?? [], live);
       if (provisional) provisionalCount++;
       if (candles.length < 2) return;
       const ev = evaluateSymbol(run, candles, market);
