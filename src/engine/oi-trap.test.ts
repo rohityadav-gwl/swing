@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { atmStrike, buyFill, currentSlot, exitReason, inWindow, isSignal, SLOTS, sellFill, trapBase, trapPnl } from "./oi-trap";
+
+const chain = [
+  { strike: 980, ceOi: 100, peOi: 900 },
+  { strike: 1000, ceOi: 1200, peOi: 700 },
+  { strike: 1020, ceOi: 800, peOi: 100 },
+];
+
+describe("OI trap rules", () => {
+  it("checks every 15-minute candle close from 9:30 to 15:30, within 10 minutes", () => {
+    expect(SLOTS[0]).toBe("09:30");
+    expect(SLOTS.at(-1)).toBe("15:30");
+    expect(SLOTS).toHaveLength(25);
+    expect(currentSlot(9 * 60 + 29)).toBeNull();
+    expect(currentSlot(9 * 60 + 30)).toBe("09:30");
+    expect(currentSlot(9 * 60 + 40)).toBe("09:30");
+    expect(currentSlot(9 * 60 + 41)).toBeNull(); // too late for 9:30, too early for 9:45
+    expect(currentSlot(15 * 60 + 33)).toBe("15:30");
+  });
+
+  it("looks for signals from the 15th until the day before this month's expiry", () => {
+    expect(inWindow("2026-12-14", "2026-12-29")).toBe(false);
+    expect(inWindow("2026-12-15", "2026-12-29")).toBe(true);
+    expect(inWindow("2026-12-28", "2026-12-29")).toBe(true);
+    expect(inWindow("2026-12-29", "2026-12-29")).toBe(false); // expiry day: no new entry
+    expect(inWindow("2026-12-30", "2027-01-25")).toBe(false); // next series, next month
+    expect(inWindow("2026-12-20", null)).toBe(false);
+  });
+
+  it("fixes the levels from yesterday's OI and close; watches within ±2%", () => {
+    const b = trapBase(chain, 995);
+    expect(b.call).toEqual({ strike: 1000, oi: 1200 });
+    expect(b.put).toEqual({ strike: 980, oi: 900 });
+    expect(b.watchCall).toBe(true); // 995 is 0.5% below 1000
+    expect(b.watchPut).toBe(true); // 1.5% above 980
+    expect(trapBase(chain, 975).watchCall).toBe(false); // 2.5% below 1000
+  });
+
+  it("bull signal: price closes above the Call level and its OI fell 20%+", () => {
+    const b = trapBase(chain, 995);
+    expect(isSignal("bull", b, 1001, 960)).toBe(true); // exactly 80%
+    expect(isSignal("bull", b, 1001, 961)).toBe(false); // OI fell less than 20%
+    expect(isSignal("bull", b, 1000, 500)).toBe(false); // at the level, not above
+    expect(isSignal("bull", b, 1001, null)).toBe(false);
+    expect(isSignal("bull", trapBase(chain, 1001), 1010, 500)).toBe(false); // was already above yesterday: no cross
+  });
+
+  it("bear signal: price closes below the Put level and its OI fell 20%+", () => {
+    const b = trapBase(chain, 990);
+    expect(isSignal("bear", b, 979.5, 700)).toBe(true);
+    expect(isSignal("bear", b, 979.5, 800)).toBe(false);
+    expect(isSignal("bear", b, 980, 100)).toBe(false);
+  });
+
+  it("takes the strike nearest the price", () => {
+    expect(atmStrike([980, 1000, 1020], 1009.9)).toBe(1000);
+    expect(atmStrike([980, 1000, 1020], 1010)).toBe(1000); // tie: lower
+    expect(atmStrike([], 1000)).toBeNull();
+  });
+
+  it("buys at the ask and sells at the bid", () => {
+    expect(buyFill({ ltp: 10, bid: 9.8, ask: 10.2 })).toBe(10.2);
+    expect(buyFill({ ltp: 10, bid: 0, ask: 0 })).toBe(10.05);
+    expect(buyFill({ ltp: 0, bid: 0, ask: 0 })).toBeNull();
+    expect(sellFill({ ltp: 10, bid: 9.8, ask: 10.2 })).toBe(9.8);
+    expect(sellFill({ ltp: 10, bid: 0, ask: 0 })).toBe(9.95);
+  });
+
+  it("exits: 50% stop, no momentum by day 2's 3:25 PM, expiry day 3:15 PM; no target", () => {
+    const t = { entry: 20, expiry: "2026-12-29" };
+    const at = (date: string, time: string, price: number, daysHeld: number) => exitReason(t, { date, time, price, daysHeld });
+    expect(at("2026-12-21", "10:00", 10, 0)).toBe("stop");
+    expect(at("2026-12-21", "10:00", 10.05, 0)).toBeNull();
+    expect(at("2026-12-22", "15:25", 19, 1)).toBeNull(); // day 1: wait
+    expect(at("2026-12-23", "15:24", 19, 2)).toBeNull();
+    expect(at("2026-12-23", "15:25", 20, 2)).toBe("no-momentum");
+    expect(at("2026-12-23", "15:25", 20.05, 2)).toBeNull(); // momentum came: hold
+    expect(at("2026-12-24", "15:25", 19, 3)).toBeNull(); // checked on day 2 only
+    expect(at("2026-12-24", "15:25", 500, 3)).toBeNull(); // no target
+    expect(at("2026-12-29", "15:14", 25, 5)).toBeNull();
+    expect(at("2026-12-29", "15:15", 25, 5)).toBe("expiry");
+  });
+
+  it("P&L after charges", () => {
+    expect(trapPnl(500, 20, 30)).toBeLessThan(5000);
+    expect(trapPnl(500, 20, 30)).toBeGreaterThan(4900);
+  });
+});

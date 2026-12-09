@@ -36,6 +36,13 @@
       "when": 1796796947450,
       "tag": "0004_option_spread",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796806880019,
+      "tag": "0005_oi_trap",
+      "breakpoints": true
     }
   ]
 }

@@ -49,7 +49,19 @@ export interface ChainSnapshot {
   quotes: Record<OptionSide, StrikeQuote[]>;
 }
 
-interface RawLeg { lastPrice?: number; totalTradedVolume?: number; strikePrice?: number; openInterest?: number }
+interface RawLeg {
+  lastPrice?: number; totalTradedVolume?: number; strikePrice?: number; openInterest?: number; changeinOpenInterest?: number;
+  buyPrice1?: number; sellPrice1?: number; identifier?: string | null;
+}
+
+export interface ChainLeg { oi: number; oiChange: number; ltp: number; volume: number; bid: number; ask: number }
+export interface StockChain {
+  date: string;
+  /** "HH:MM:SS" */
+  time: string;
+  spot: number;
+  strikes: { strike: number; CE: ChainLeg | null; PE: ChainLeg | null }[];
+}
 interface RawChain { records?: { timestamp?: string; underlyingValue?: number; data?: { strikePrice: number; CE?: RawLeg; PE?: RawLeg }[] } }
 
 /**
@@ -126,6 +138,25 @@ export class NseClient {
     const [d, t] = r.timestamp.split(" ");
     const strikes = r.data.map((x) => ({ strike: x.strikePrice, ceOi: x.CE?.openInterest ?? 0, peOi: x.PE?.openInterest ?? 0 }));
     return { spot: r.underlyingValue ?? 0, date: nseDate(d), time: t.slice(0, 5), strikes };
+  }
+
+  /**
+   * A stock's full chain for one expiry: OI, OI change since yesterday, last price, volume, best bid and ask per
+   * strike, with the stock price and NSE's time ("HH:MM:SS").
+   */
+  async stockChain(symbol: string, expiry: string): Promise<StockChain> {
+    const j = await this.get<RawChain>(`/api/option-chain-v3?type=Equity&symbol=${encodeURIComponent(symbol)}&expiry=${toNse(expiry)}`);
+    const r = j.records;
+    if (!r?.timestamp || !r.data?.length) throw new Error(`NSE returned an empty ${symbol} chain for ${expiry}`);
+    const [d, t] = r.timestamp.split(" ");
+    const leg = (x?: RawLeg): ChainLeg | null =>
+      x?.strikePrice || x?.identifier
+        ? { oi: x.openInterest ?? 0, oiChange: x.changeinOpenInterest ?? 0, ltp: x.lastPrice ?? 0, volume: x.totalTradedVolume ?? 0, bid: x.buyPrice1 ?? 0, ask: x.sellPrice1 ?? 0 }
+        : null;
+    return {
+      date: nseDate(d), time: t, spot: r.underlyingValue ?? 0,
+      strikes: r.data.map((x) => ({ strike: x.strikePrice, CE: leg(x.CE), PE: leg(x.PE) })),
+    };
   }
 
   /** NIFTY 50 now and its previous close (NSE's official close of the last trading day). */

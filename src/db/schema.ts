@@ -1,4 +1,5 @@
 import {
+  customType,
   date,
   doublePrecision,
   index,
@@ -181,6 +182,74 @@ export const optionSpread = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("uq_option_spread_day").on(t.tradeDate), index("idx_option_spread_status").on(t.status)],
+);
+
+/**
+ * Intraday option chains of every F&O stock, saved at each 15-minute candle close (api/cron/oi-trap), so the
+ * OI trap rules (src/engine/oi-trap.ts) can be studied on real intraday OI later. Nearest (monthly) expiry,
+ * strikes within ±10% of the price. `strikes`: deflate-compressed JSON (read it with readSnapshot in lib/oi-trap),
+ * one array per strike: [strike, ceOi, ceOiChange, ceLtp, ceVolume, ceBid, ceAsk, peOi, peOiChange, peLtp, peVolume,
+ * peBid, peAsk] (OI in contracts; OI change is against yesterday's close). Compressed to fit a free 0.5 GB database.
+ */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+export const oiSnapshot = pgTable(
+  "oi_snapshot",
+  {
+    id: serial("id").primaryKey(),
+    date: date("date", { mode: "string" }).notNull(),
+    /** Candle close "HH:MM" (09:30 … 15:30) */
+    slot: text("slot").notNull(),
+    symbol: text("symbol").notNull(),
+    expiry: date("expiry", { mode: "string" }).notNull(),
+    /** NSE's data time "HH:MM:SS" and the stock price then */
+    nseTime: text("nse_time").notNull(),
+    spot: doublePrecision("spot").notNull(),
+    strikes: bytea("strikes").notNull(),
+  },
+  (t) => [uniqueIndex("uq_oi_snapshot").on(t.date, t.slot, t.symbol), index("idx_oi_snapshot_symbol").on(t.symbol, t.date)],
+);
+
+/**
+ * OI trap momentum paper trades on F&O stocks (src/engine/oi-trap.ts): one per stock, side and series.
+ * status: open | closed. exitReason: stop | no-momentum | expiry
+ */
+export const oiTrap = pgTable(
+  "oi_trap",
+  {
+    id: serial("id").primaryKey(),
+    symbol: text("symbol").notNull(),
+    direction: text("direction").notNull(), // bull | bear
+    side: text("side").notNull(), // CE | PE
+    expiry: date("expiry", { mode: "string" }).notNull(),
+    /** Yesterday's close, the max OI level and its OI then; the OI and price at the signal */
+    prevClose: doublePrecision("prev_close").notNull(),
+    level: doublePrecision("level").notNull(),
+    levelOiPrev: doublePrecision("level_oi_prev").notNull(),
+    levelOiNow: doublePrecision("level_oi_now").notNull(),
+    signalDate: date("signal_date", { mode: "string" }).notNull(),
+    signalSlot: text("signal_slot").notNull(),
+    spot: doublePrecision("spot").notNull(),
+    strike: doublePrecision("strike").notNull(),
+    qty: doublePrecision("qty").notNull(),
+    /** Paper buy (the ask) and the last price then */
+    entry: doublePrecision("entry").notNull(),
+    entryLtp: doublePrecision("entry_ltp"),
+    status: text("status").notNull(),
+    /** Highest last price seen while open (how far the move went) */
+    peak: doublePrecision("peak"),
+    peakDate: date("peak_date", { mode: "string" }),
+    lastPrice: doublePrecision("last_price"),
+    lastCheck: timestamp("last_check", { withTimezone: true }),
+    exitDate: date("exit_date", { mode: "string" }),
+    exitTime: text("exit_time"),
+    exitPrice: doublePrecision("exit_price"),
+    exitReason: text("exit_reason"),
+    /** Net P&L after charges, ₹ */
+    pnl: doublePrecision("pnl"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("uq_oi_trap_series").on(t.symbol, t.side, t.expiry), index("idx_oi_trap_status").on(t.status)],
 );
 
 /** Small key → JSON store for app bookkeeping (e.g. when each scheduler last called). */
