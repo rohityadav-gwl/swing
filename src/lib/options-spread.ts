@@ -45,6 +45,9 @@ export interface SpreadTickResult {
   error?: string;
 }
 
+const nifty = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const niftyMove = (now: number, then: number | null) => (then == null ? "—" : `${now >= then ? "+" : "−"}${Math.abs(now - then).toFixed(1)}`);
+
 const quote = (snap: ChainSnapshot, side: OptionSide, strike: number) => snap.quotes[side].find((q) => q.strike === strike)?.price ?? null;
 
 /**
@@ -112,8 +115,11 @@ export async function spreadTick(opts: { now?: { date: string; minutes: number }
     }
     const f = closeFills(s, b);
     const p = spreadPnl(r.qty, r.sellEntry!, f.sellLeg, r.buyEntry!, f.buyLeg);
+    // NIFTY at 9:20, as at the entry: Yahoo's 1-minute close, else NSE's live price while still near 9:20.
+    const exitSpot = (await fetchMinuteCloseAt("^NSEI", now.date, R.exitAt).catch(() => null))
+      ?? (now.minutes - minutesOf(R.exitAt) <= LIVE_GRACE_MIN ? snap.spot : null);
     const done = await db.update(optionSpread)
-      .set({ status: "closed", exitDate: now.date, exitTime: R.exitAt, sellExit: f.sellLeg, buyExit: f.buyLeg, pnl: p.net })
+      .set({ status: "closed", exitDate: now.date, exitTime: R.exitAt, exitSpot, sellExit: f.sellLeg, buyExit: f.buyLeg, pnl: p.net })
       .where(and(eq(optionSpread.id, r.id), eq(optionSpread.status, "open"))).returning({ id: optionSpread.id });
     if (!done.length) continue;
     actions.push(`closed ${r.tradeDate}`);
@@ -121,7 +127,7 @@ export async function spreadTick(opts: { now?: { date: string; minutes: number }
     const v = repriceSpread({ ...r, status: "closed", sellExit: f.sellLeg, buyExit: f.buyLeg }, costs);
     const vp = spreadPnl(r.qty, v.sellEntry!, v.sellExit!, v.buyEntry!, v.buyExit!, rates);
     msgs.push([
-      `⏰ <b>Overnight spread · 9:20 exit</b> (paper): ${legs(r)}`,
+      `⏰ <b>Overnight spread · 9:20 exit</b> (paper): ${legs(r)}${exitSpot == null ? "" : ` · NIFTY ${nifty(exitSpot)} (${niftyMove(exitSpot, r.spot)} since 3:25 PM)`}`,
       `  Bought back ${r.sellStrike} ${side} at ${rs(v.sellExit!)} (sold ${rs(v.sellEntry!)}), sold ${r.buyStrike} ${side} at ${rs(v.buyExit!)} (bought ${rs(v.buyEntry!)})`,
       `  → <b>${signed(vp.net)}</b> after charges (${signed(vp.gross)} before ${money(vp.charges, "INR")} charges).`,
     ].join("\n"));

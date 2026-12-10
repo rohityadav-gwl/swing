@@ -1,0 +1,1 @@
+ALTER TABLE "option_spread" ADD COLUMN "exit_spot" double precision;

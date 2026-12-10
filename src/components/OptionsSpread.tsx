@@ -27,6 +27,8 @@ interface Row {
   sellEntry: number | null;
   buyEntry: number | null;
   exitDate: string | null;
+  /** NIFTY at the 9:20 AM exit */
+  exitSpot: number | null;
   exitTime: string | null;
   sellExit: number | null;
   buyExit: number | null;
@@ -46,6 +48,10 @@ const day = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateSt
 const month = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
 const legs = (r: Row) => (r.sellStrike == null ? "—" : `Sell ${r.sellStrike} ${r.side} / buy ${r.buyStrike} ${r.side}`);
 const credit = (r: Row) => (r.sellEntry == null || r.buyEntry == null ? null : r.sellEntry - r.buyEntry);
+const nifty = (v: number | null) => (v == null ? "—" : num(v, 2));
+const signedPts = (a: number, b: number) => `${a >= b ? "+" : "−"}${num(Math.abs(a - b), 1)}`;
+/** NIFTY's overnight move: 3:25 PM entry → 9:20 AM exit */
+const overnight = (r: Row) => (r.exitSpot == null || r.spot == null ? null : signedPts(r.exitSpot, r.spot));
 const move = (r: Row) => (r.spot == null || r.prevClose == null ? "—" : `${r.spot >= r.prevClose ? "+" : "−"}${num(Math.abs(r.spot - r.prevClose), 1)}`);
 
 function Steps({ r, rules, costs }: { r: Row; rules: Data["rules"]; costs: CostSettings }) {
@@ -104,11 +110,12 @@ export function OptionsSpread({ costs, onCostsChange }: { costs: CostSettings; o
         <h2 className="card-title mb-3">Now</h2>
         {open.length ? (
           <table className="tbl">
-            <thead><tr><th>Entered</th><th>Direction</th><th>Spread</th><th>Expiry</th><th>Sold / bought at</th><th>Credit</th><th>Most it can lose</th></tr></thead>
+            <thead><tr><th>Entered</th><th>NIFTY</th><th>Direction</th><th>Spread</th><th>Expiry</th><th>Sold / bought at</th><th>Credit</th><th>Most it can lose</th></tr></thead>
             <tbody>
               {open.map((r) => (
                 <tr key={r.id}>
                   <td>{day(r.tradeDate)} {rules.entryAt}</td>
+                  <td>{nifty(r.spot)}</td>
                   <td><span className={`badge ${r.direction === "up" ? "badge-green" : "badge-red"}`}>{r.direction} ({move(r)})</span></td>
                   <td className="font-medium">{legs(r)}</td>
                   <td>{day(r.expiry)}</td>
@@ -156,7 +163,7 @@ export function OptionsSpread({ costs, onCostsChange }: { costs: CostSettings; o
         <div className="max-h-[640px] overflow-auto">
           <table className="tbl">
             <thead>
-              <tr><th>Date</th><th>NIFTY move</th><th>Spread</th><th>Expiry</th><th>Entry sell / buy</th><th>Credit</th><th>Exit buy back / sell</th><th>Gross</th><th>Charges</th><th>Net P&amp;L</th></tr>
+              <tr><th>Date</th><th>NIFTY 3:25 PM (day)</th><th>NIFTY 9:20 AM (overnight)</th><th>Spread</th><th>Expiry</th><th>Entry sell / buy</th><th>Credit</th><th>Exit buy back / sell</th><th>Gross</th><th>Charges</th><th>Net P&amp;L</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => {
@@ -167,7 +174,8 @@ export function OptionsSpread({ costs, onCostsChange }: { costs: CostSettings; o
                   <Fragment key={r.id}>
                     <tr className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40" onClick={() => setExpanded(isOpen ? null : r.id)} title="Click to see every step of this trade">
                       <td><ChevronRight className={`mr-1 inline size-3.5 text-slate-400 transition-transform ${isOpen ? "rotate-90" : ""}`} />{day(r.tradeDate)}</td>
-                      <td className={r.direction === "up" ? "text-emerald-600" : r.direction === "down" ? "text-rose-600" : ""}>{move(r)}</td>
+                      <td className={r.direction === "up" ? "text-emerald-600" : r.direction === "down" ? "text-rose-600" : ""}>{nifty(r.spot)} ({move(r)})</td>
+                      <td className={r.exitSpot != null && r.spot != null ? (r.exitSpot >= r.spot ? "text-emerald-600" : "text-rose-600") : ""}>{r.exitSpot == null ? "—" : `${nifty(r.exitSpot)} (${overnight(r)})`}</td>
                       <td className="font-medium">{r.status === "skipped" ? <span className="badge badge-slate">Skipped</span> : legs(r)}</td>
                       <td>{day(r.expiry)}</td>
                       <td>{r.sellEntry == null ? "—" : `${rs(r.sellEntry)} / ${rs(r.buyEntry)}`}</td>
@@ -179,7 +187,7 @@ export function OptionsSpread({ costs, onCostsChange }: { costs: CostSettings; o
                     </tr>
                     {isOpen && (
                       <tr>
-                        <td colSpan={10} className="bg-slate-50 px-6 py-3 whitespace-normal dark:bg-slate-900/60">
+                        <td colSpan={11} className="bg-slate-50 px-6 py-3 whitespace-normal dark:bg-slate-900/60">
                           <div className="sticky left-6 max-w-3xl"><Steps r={r} rules={rules} costs={costs} /></div>
                         </td>
                       </tr>
@@ -187,7 +195,7 @@ export function OptionsSpread({ costs, onCostsChange }: { costs: CostSettings; o
                   </Fragment>
                 );
               })}
-              {rows.length === 0 && <tr><td colSpan={10} className="py-6 text-center text-slate-500">No paper spreads yet. The first one opens at {rules.entryAt} PM on the next trading day.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={11} className="py-6 text-center text-slate-500">No paper spreads yet. The first one opens at {rules.entryAt} PM on the next trading day.</td></tr>}
             </tbody>
           </table>
         </div>

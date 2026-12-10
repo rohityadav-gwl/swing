@@ -175,6 +175,8 @@ export const optionSpread = pgTable(
     buyEntry: doublePrecision("buy_entry"),
     exitDate: date("exit_date", { mode: "string" }),
     exitTime: text("exit_time"),
+    /** NIFTY at the 9:20 AM exit */
+    exitSpot: doublePrecision("exit_spot"),
     sellExit: doublePrecision("sell_exit"),
     buyExit: doublePrecision("buy_exit"),
     /** Net P&L after charges, ₹ */
