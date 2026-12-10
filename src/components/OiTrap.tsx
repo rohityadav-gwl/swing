@@ -37,7 +37,10 @@ interface Data {
   today: string;
   trades: Trade[];
   rules: { watchPct: number; oiKeep: number; fromDay: number; stopMult: number; noMomentumDays: number; dayCloseAt: string; expiryExitAt: string };
-  collection: { days: number; firstDate: string | null; todaySnapshots: number; lastSlot: string | null };
+  collection: {
+    days: number; firstDate: string | null; todaySnapshots: number; lastSlot: string | null;
+    archivedDays: number; archivedMb: number; inDatabaseDays: number;
+  };
   base: { prevDate: string; expiry: string; stocks: number; window: boolean } | null;
   watch: Watch[] | null;
 }
@@ -95,7 +98,9 @@ export function OiTrap() {
             sub={base ? `expiry ${day(base.expiry)}; active ${rules.fromDay}th → day before` : undefined}
           />
         </div>
-        <p className="mt-2 text-xs text-slate-500">Every F&amp;O stock&apos;s option chain (OI, OI change, price, volume, bid/ask per strike) is saved at 9:30, 9:45 … 3:30 on every trading day, all month.</p>
+        <p className="mt-2 text-xs text-slate-500">Every F&amp;O stock&apos;s option chain (OI, OI change, price, volume, bid/ask per strike) is saved at 9:30, 9:45 … 3:30 on every trading day, all month.
+          Each evening finished days move to file storage (Supabase Storage, one file a day); the database keeps the last 10.
+          {" "}In file storage: {c.archivedDays} days, {c.archivedMb.toFixed(1)} MB of the free 1 GB · in the database: {c.inDatabaseDays} days.</p>
       </section>
 
       <section className="card">

@@ -1,17 +1,18 @@
 import "server-only";
-import { deflateSync, inflateSync } from "node:zlib";
-import { and, count, countDistinct, eq, gt, lte, sql } from "drizzle-orm";
+import { deflateSync, gzipSync, inflateSync } from "node:zlib";
+import { and, asc, count, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appState, oiSnapshot, oiTrap } from "@/db/schema";
 import { nearestExpiry } from "@/engine/max-oi";
 import {
-  atmStrike, buyFill, currentSlot, exitReason, hhmm, inWindow, isSignal, OI_TRAP_RULES, sellFill, sideOf, trapBase, trapPnl,
+  atmStrike, buyFill, currentSlot, exitReason, hhmm, inWindow, isSignal, OI_TRAP_RULES, prunableDays, sellFill, sideOf, trapBase, trapPnl,
   type TrapBase, type TrapDirection,
 } from "@/engine/oi-trap";
 import { addDays, istNow, mapLimit } from "./candles";
 import { money } from "./format";
 import { equityCloses, foBhavcopy } from "./nse-bhavcopy";
 import { NseClient, type ChainLeg, type StockChain } from "./nse-options";
+import { ensureBucket, getFile, putFile, storageConfigured } from "./supabase-storage";
 import { sendTelegram } from "./telegram";
 
 /**
@@ -247,9 +248,10 @@ export async function oiTrapReport() {
   if (!db) return null;
   const today = istNow().date;
   const trades = await db.select().from(oiTrap);
-  const [{ days }] = await db.select({ days: countDistinct(oiSnapshot.date) }).from(oiSnapshot);
+  const dbDays = (await db.selectDistinct({ date: oiSnapshot.date }).from(oiSnapshot)).map((d) => d.date);
+  const archive = (await getState<ArchiveIndex>(ARCHIVE_KEY)) ?? {};
+  const allDays = [...new Set([...dbDays, ...Object.keys(archive)])].sort();
   const [{ todayRows }] = await db.select({ todayRows: count() }).from(oiSnapshot).where(eq(oiSnapshot.date, today));
-  const [first] = await db.select({ date: oiSnapshot.date }).from(oiSnapshot).orderBy(oiSnapshot.date).limit(1);
   const slot = await getState<{ date: string; slot: string }>(SLOT_KEY);
   const base = await getState<DayBase>(baseKey(today));
   const watch = base
@@ -257,8 +259,78 @@ export async function oiTrapReport() {
     : null;
   return {
     today, trades, rules: R,
-    collection: { days, firstDate: first?.date ?? null, todaySnapshots: todayRows, lastSlot: slot?.date === today ? slot.slot : null },
+    collection: {
+      days: allDays.length, firstDate: allDays[0] ?? null, todaySnapshots: todayRows, lastSlot: slot?.date === today ? slot.slot : null,
+      archivedDays: Object.keys(archive).length, archivedMb: Object.values(archive).reduce((t, a) => t + a.bytes, 0) / 1e6, inDatabaseDays: dbDays.length,
+    },
     base: base && { prevDate: base.prevDate, expiry: base.expiry, stocks: Object.keys(base.stocks).length, window: inWindow(today, base.expiry) },
     watch,
   };
+}
+
+/**
+ * Evening job (api/cron/oi-archive): every finished day's snapshots go to Supabase Storage as one file
+ * (oi-snapshots/YYYY/YYYY-MM-DD.json.gz), checked by downloading it again. Only then, and only for days older than
+ * the last ARCHIVE_KEEP_DAYS (and older than every open trade), are they deleted from the database.
+ * File: gzip JSON { date, columns, strikeColumns, rows: [slot, symbol, expiry, nseTime, spot, strikes[][]][] }.
+ */
+export const ARCHIVE_BUCKET = process.env.OI_ARCHIVE_BUCKET ?? "oi-snapshots";
+export const ARCHIVE_KEEP_DAYS = 10;
+/** Archiving stops below the free 1 GB of file storage (snapshots then stay in the database, up to DB_LIMIT_MB). */
+export const STORAGE_LIMIT_MB = 900;
+const ARCHIVE_KEY = "oi-trap:archive";
+const STORAGE_FULL_KEY = "oi-trap:storage-full-warned";
+type ArchiveIndex = Record<string, { path: string; rows: number; bytes: number }>;
+
+export async function oiArchive(): Promise<OiTrapResult> {
+  if (!db) return { ok: false, skipped: "no database", actions: [] };
+  if (!storageConfigured()) return { ok: false, skipped: "Supabase Storage not configured", actions: [] };
+  const today = istNow().date;
+  const actions: string[] = [];
+  const index = (await getState<ArchiveIndex>(ARCHIVE_KEY)) ?? {};
+  const days = (await db.selectDistinct({ date: oiSnapshot.date }).from(oiSnapshot).orderBy(asc(oiSnapshot.date))).map((d) => d.date);
+  const counts = new Map(
+    (await db.select({ date: oiSnapshot.date, n: count() }).from(oiSnapshot).groupBy(oiSnapshot.date)).map((r) => [r.date, Number(r.n)]),
+  );
+  // A day whose rows changed after it was saved (should not happen) is saved again.
+  const todo = days.filter((d) => d < today && index[d]?.rows !== counts.get(d)).slice(0, 15);
+  let error: string | undefined;
+  if (todo.length) await ensureBucket(ARCHIVE_BUCKET);
+  for (const d of todo) {
+    const usedMb = Object.values(index).reduce((t, a) => t + a.bytes, 0) / 1e6;
+    if (usedMb >= STORAGE_LIMIT_MB) {
+      actions.push(`storage ${Math.round(usedMb)} MB: archiving stopped (limit ${STORAGE_LIMIT_MB} MB)`);
+      if ((await getState<string>(STORAGE_FULL_KEY)) !== today) {
+        await setState(STORAGE_FULL_KEY, today);
+        await sendTelegram(`⚠️ <b>OI trap</b>: file storage holds ${Math.round(usedMb)} MB of OI snapshots (limit ${STORAGE_LIMIT_MB} MB of the free 1 GB), so archiving has stopped. New snapshots stay in the database until it reaches ${DB_LIMIT_MB} MB.`).catch(() => {});
+      }
+      break;
+    }
+    try {
+      const rows = await db.select().from(oiSnapshot).where(eq(oiSnapshot.date, d)).orderBy(asc(oiSnapshot.slot), asc(oiSnapshot.symbol));
+      const file = gzipSync(JSON.stringify({
+        date: d,
+        columns: ["slot", "symbol", "expiry", "nseTime", "spot", "strikes"],
+        strikeColumns: ["strike", "ceOi", "ceOiChange", "ceLtp", "ceVolume", "ceBid", "ceAsk", "peOi", "peOiChange", "peLtp", "peVolume", "peBid", "peAsk"],
+        rows: rows.map((r) => [r.slot, r.symbol, r.expiry, r.nseTime, r.spot, readSnapshot(r.strikes)]),
+      }), { level: 9 });
+      const path = `${d.slice(0, 4)}/${d}.json.gz`;
+      await putFile(ARCHIVE_BUCKET, path, file, "application/gzip");
+      if (!(await getFile(ARCHIVE_BUCKET, path)).equals(file)) throw new Error(`${path}: the stored file differs from the upload`);
+      index[d] = { path, rows: rows.length, bytes: file.length };
+      await setState(ARCHIVE_KEY, index);
+      actions.push(`saved ${path}: ${rows.length} rows, ${(file.length / 1e6).toFixed(2)} MB`);
+    } catch (e) {
+      error = `${d}: ${(e as Error).message}`;
+      break;
+    }
+  }
+
+  const [firstOpen] = await db.select({ d: oiTrap.signalDate }).from(oiTrap).where(eq(oiTrap.status, "open")).orderBy(asc(oiTrap.signalDate)).limit(1);
+  const prune = prunableDays(days, (d) => index[d]?.rows === counts.get(d), ARCHIVE_KEEP_DAYS, firstOpen?.d ?? null);
+  if (prune.length) {
+    await db.delete(oiSnapshot).where(inArray(oiSnapshot.date, prune));
+    actions.push(`removed from the database: ${prune.join(", ")}`);
+  }
+  return { ok: !error, actions, error };
 }

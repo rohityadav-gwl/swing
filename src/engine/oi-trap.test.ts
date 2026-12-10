@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { atmStrike, buyFill, currentSlot, exitReason, inWindow, isSignal, SLOTS, sellFill, trapBase, trapPnl } from "./oi-trap";
+import { atmStrike, buyFill, currentSlot, exitReason, inWindow, isSignal, prunableDays, SLOTS, sellFill, trapBase, trapPnl } from "./oi-trap";
 
 const chain = [
   { strike: 980, ceOi: 100, peOi: 900 },
@@ -85,5 +85,14 @@ describe("OI trap rules", () => {
   it("P&L after charges", () => {
     expect(trapPnl(500, 20, 30)).toBeLessThan(5000);
     expect(trapPnl(500, 20, 30)).toBeGreaterThan(4900);
+  });
+
+  it("keeps the last days and open trades' days in the database; only archived days leave", () => {
+    const days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"];
+    const all = () => true;
+    expect(prunableDays(days, all, 2, null)).toEqual(["2026-12-01", "2026-12-02", "2026-12-03"]);
+    expect(prunableDays(days, all, 10, null)).toEqual([]);
+    expect(prunableDays(days, all, 2, "2026-12-02")).toEqual(["2026-12-01"]);
+    expect(prunableDays(days, (d) => d !== "2026-12-02", 2, null)).toEqual(["2026-12-01", "2026-12-03"]);
   });
 });

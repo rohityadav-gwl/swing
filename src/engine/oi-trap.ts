@@ -158,3 +158,13 @@ export function exitReason(
 
 /** Net P&L of a closed paper trade after charges, ₹. */
 export const trapPnl = (qty: number, entry: number, exit: number) => (exit - entry) * qty - optionCharges(qty, entry, exit);
+
+/**
+ * Snapshot days that can leave the database: saved to file storage (`archived`), older than the last `keep` days
+ * with snapshots, and older than every open trade's signal day (its "no momentum by day 2" count reads them).
+ */
+export function prunableDays(days: string[], archived: (day: string) => boolean, keep: number, firstOpenSignal: string | null): string[] {
+  const sorted = [...new Set(days)].sort();
+  const keepFrom = sorted.length > keep ? sorted[sorted.length - keep] : "";
+  return sorted.filter((d) => archived(d) && d < keepFrom && (firstOpenSignal == null || d < firstOpenSignal));
+}
