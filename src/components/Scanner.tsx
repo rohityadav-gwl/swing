@@ -13,6 +13,9 @@ import { DEFAULT_STRATEGY_ID } from "@/strategies";
 import { inPreCloseWindow } from "@/lib/session";
 import { TradeModal, type TradeDraft } from "./TradeModal";
 import { Zap } from "lucide-react";
+import { PAPER_START } from "@/lib/paper-trading";
+
+const fmtStart = new Date(`${PAPER_START}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 interface Hit {
   symbol: string;
@@ -46,6 +49,8 @@ interface ScanData {
   marketName?: string;
   marketSma: number;
   openPositions: number;
+  replayFrom: string;
+  paperCapital: boolean;
   results: Hit[];
   filtered: Filtered[];
   errors: { symbol: string; error: string }[];
@@ -75,6 +80,8 @@ export function Scanner() {
   const [lastBars, setLastBars] = useState(1);
   // Pre-close mode: include today's unfinished candle. On by default between 3:00 and 3:30 PM IST.
   const [live, setLive] = useState(() => inPreCloseWindow());
+  // Capital and open positions as in the paper account (trades since its go-live), not a year of untaken trades.
+  const [paperCapital, setPaperCapital] = useState(true);
   const [running, setRunning] = useState(false);
   const [data, setData] = useState<ScanData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +94,7 @@ export function Scanner() {
       const res = await fetch("/api/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...universe, strategy: cfg.strategy.id, params: cfg.params, exec: cfg.exec, lastBars, live: live && !cfg.crypto }),
+        body: JSON.stringify({ ...universe, strategy: cfg.strategy.id, params: cfg.params, exec: cfg.exec, lastBars, live: live && !cfg.crypto, paperCapital }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error);
@@ -110,6 +117,13 @@ export function Scanner() {
         <div className="card space-y-3">
           <StrategyPanel cfg={cfg} execKeys={["riskPerTrade", "capitalPerTrade", "maxCapital", "maxOpenPositions", "marketSma", "stockSma", "cooldownBars", ...(cfg.crypto ? ["direction", "leverage"] : [])]} />
           <NumField label="Signal in last N candles" value={lastBars} onChange={setLastBars} />
+          <label className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300">
+            <input type="checkbox" className="mt-0.5" checked={paperCapital} onChange={(e) => setPaperCapital(e.target.checked)} />
+            <span>
+              <b>Capital as in the paper account.</b> Count only trades since paper trading started ({fmtStart}), so total capital,
+              open positions and &ldquo;already in trade&rdquo; match the paper account. Off: replay a full year as if every past signal had been taken.
+            </span>
+          </label>
           {!cfg.crypto && (
           <label className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300">
             <input type="checkbox" className="mt-0.5" checked={live} onChange={(e) => setLive(e.target.checked)} />
@@ -215,6 +229,11 @@ export function Scanner() {
               Filtered out by protection: {data.filtered.length}
               <span className="ml-2 font-normal text-slate-500">setups that matched the rules but were not taken</span>
             </summary>
+            <p className="mt-2 text-xs text-slate-500">
+              {data.paperCapital
+                ? `Capital, open positions and "already in trade" count the trades taken since paper trading started (${data.replayFrom}), as in the paper account: ${data.openPositions} open now.`
+                : `Capital, open positions and "already in trade" count a full-year replay from ${data.replayFrom}, as if every signal since then had been taken (${data.openPositions} open now), not your real trades.`}
+            </p>
             <div className="mt-3 overflow-x-auto">
               <table className="tbl">
                 <thead><tr><th>Symbol</th><th>Date</th><th>Filter</th><th>Why</th></tr></thead>

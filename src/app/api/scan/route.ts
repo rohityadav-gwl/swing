@@ -2,6 +2,7 @@ import { z } from "zod";
 import { addDays, istNow } from "@/lib/candles";
 import { resolveRun, runUniverse } from "@/lib/runner";
 import { sma } from "@/engine/indicators";
+import { PAPER_START } from "@/lib/paper-trading";
 import { recentSignals, REPLAY_DAYS } from "@/lib/scan";
 import { resolveUniverse, runSchema } from "@/lib/universe";
 
@@ -10,6 +11,11 @@ const bodySchema = runSchema.extend({
   lastBars: z.coerce.number().int().min(1).max(30).default(1),
   /** Pre-close mode: include today's unfinished candle (fresh prices), e.g. for buying at 3:15–3:25 PM */
   live: z.boolean().default(false),
+  /**
+   * Count capital, open positions and "already in a trade" like the paper accounts: replay only from their go-live
+   * (PAPER_START), not a year of trades you never took. Off: the one-year replay.
+   */
+  paperCapital: z.boolean().default(false),
 });
 
 export const maxDuration = 300;
@@ -24,7 +30,7 @@ const SKIP_TEXT = {
 export async function POST(req: Request) {
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: z.prettifyError(parsed.error) }, { status: 400 });
-  const { index, sectors, lastBars, live } = parsed.data;
+  const { index, sectors, lastBars, live, paperCapital } = parsed.data;
 
   let run, universe;
   try {
@@ -35,9 +41,10 @@ export async function POST(req: Request) {
   }
 
   const today = istNow().date;
+  const replayFrom = paperCapital ? PAPER_START : addDays(today, -REPLAY_DAYS);
   let res;
   try {
-    res = await runUniverse(run, universe, addDays(today, -REPLAY_DAYS), today, { live });
+    res = await runUniverse(run, universe, replayFrom, today, { live });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 502 });
   }
@@ -69,6 +76,9 @@ export async function POST(req: Request) {
     marketName: res.market.name ?? "NIFTY 50",
     marketSma: run.exec.marketSma,
     openPositions,
+    /** First day whose signals were taken in the replay (paper go-live, or a year ago) */
+    replayFrom,
+    paperCapital,
     breadth: { above50: pct(above50), above200: pct(above200), advancers: pct(advancers), counted },
     results,
     filtered,
