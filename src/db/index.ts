@@ -8,10 +8,13 @@ type DB = ReturnType<typeof drizzle<typeof schema>>;
 const globalForDb = globalThis as unknown as { __swingDb?: DB | null };
 
 function create(): DB | null {
-  // APP_DATABASE_URL (production: Supabase, Mumbai, next to the functions in bom1) wins over the Neon integration's DATABASE_URL.
-  const url = process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL;
+  // Production: Supabase in Mumbai (next to the functions in bom1), through its SESSION pooler (port 5432,
+  // APP_DATABASE_URL_UNPOOLED). Not the transaction pooler (6543, APP_DATABASE_URL): with one connection per instance
+  // postgres.js pipelines parallel queries, and the transaction pooler hangs on that (2026-12-10: every options check
+  // timed out; reproduced with three parallel selects).
+  const url = process.env.APP_DATABASE_URL_UNPOOLED ?? process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL;
   if (!url) return null;
-  // prepare: false — Supabase's transaction pooler (port 6543) cannot keep prepared statements between queries.
+  // prepare: false — safe with any pooler (the transaction pooler cannot keep prepared statements).
   // A Vercel instance lives on between the minute-by-minute cron calls. A pooled connection that went quiet can be
   // dropped by the pooler without the client noticing, and every later query then waits forever (2026-12-10: every
   // options check timed out). So close idle connections, renew old ones and give up on slow connects.
