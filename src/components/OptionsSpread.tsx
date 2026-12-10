@@ -60,7 +60,7 @@ function Steps({ r, rules, costs }: { r: Row; rules: Data["rules"]; costs: CostS
   if (r.status === "skipped") steps.push(`No trade: ${r.note}.`);
   else if (r.sellEntry != null && r.buyEntry != null) {
     const c = r.sellEntry - r.buyEntry;
-    steps.push(`Sold ${r.qty} × ${r.sellStrike} ${r.side} at ${rs(r.sellEntry)} and bought ${r.qty} × ${r.buyStrike} ${r.side} at ${rs(r.buyEntry)} (expiry ${day(r.expiry)}; ${costs.spreadSlippagePts} point slippage on each order).`);
+    steps.push(`Sold ${r.qty} × ${r.sellStrike} ${r.side} at ${rs(r.sellEntry)} and bought ${r.qty} × ${r.buyStrike} ${r.side} at ${rs(r.buyEntry)} (expiry ${day(r.expiry)}; ${costs.spreadSlippagePct}% slippage on each order).`);
     steps.push(`Credit ${rs(c)} × ${r.qty} = ${inr(c * r.qty)}. Most it can lose: (${rules.hedgeWidth} − ${num(c, 2)}) × ${r.qty} = ${inr(Math.max(0, rules.hedgeWidth - c) * r.qty)} + charges.`);
     if (r.sellExit == null || r.buyExit == null) steps.push(`Holding both until ${rules.exitAt} AM next trading day.`);
     else {
@@ -99,7 +99,7 @@ export function OptionsSpread({ costs, onCostsChange }: { costs: CostSettings; o
         <p className="text-sm text-slate-500">
           {rules.entryAt} PM: if NIFTY is up on the day, sell the ATM PE and buy the PE {rules.hedgeWidth} points lower; if down, sell the ATM CE and buy
           the CE {rules.hedgeWidth} points higher. Nearest expiry after today. Exit both at {rules.exitAt} AM next trading day. No stop loss: the bought
-          option caps the loss. 1 lot ({rules.qty}), {costs.spreadSlippagePts} point slippage per order, ₹{costs.brokeragePerOrder} per order + STT and all charges.
+          option caps the loss. 1 lot ({rules.qty}), {costs.spreadSlippagePct}% slippage per order, ₹{costs.brokeragePerOrder} per order + STT and all charges.
           Prices from NSE. Paper only: no real orders.
         </p>
       </div>

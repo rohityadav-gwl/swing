@@ -7,16 +7,16 @@ import { closeFills, openFills, spreadPnl } from "./options-spread";
 
 describe("cost settings", () => {
   it("defaults to ₹20 per order, 0.5% momentum and 0.5 point spread slippage", () => {
-    expect(DEFAULT_COSTS).toEqual({ brokeragePerOrder: 20, momentumSlippagePct: 0.5, spreadSlippagePts: 0.5 });
+    expect(DEFAULT_COSTS).toEqual({ brokeragePerOrder: 20, momentumSlippagePct: 0.5, spreadSlippagePct: 0.5 });
     expect(BROKERAGE_CHOICES).toEqual([0, 5, 10, 20]);
     expect(SLIPPAGE_CHOICES).toEqual([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]);
   });
 
   it("accepts only the listed choices", () => {
-    expect(parseCosts({ brokeragePerOrder: 0, momentumSlippagePct: 0.3, spreadSlippagePts: "1" }))
-      .toEqual({ brokeragePerOrder: 0, momentumSlippagePct: 0.3, spreadSlippagePts: 1 });
-    expect(parseCosts({ brokeragePerOrder: 7, momentumSlippagePct: 0.30000000000000004, spreadSlippagePts: 2 }))
-      .toEqual({ brokeragePerOrder: 20, momentumSlippagePct: 0.3, spreadSlippagePts: 0.5 });
+    expect(parseCosts({ brokeragePerOrder: 0, momentumSlippagePct: 0.3, spreadSlippagePct: "1" }))
+      .toEqual({ brokeragePerOrder: 0, momentumSlippagePct: 0.3, spreadSlippagePct: 1 });
+    expect(parseCosts({ brokeragePerOrder: 7, momentumSlippagePct: 0.30000000000000004, spreadSlippagePct: 2 }))
+      .toEqual({ brokeragePerOrder: 20, momentumSlippagePct: 0.3, spreadSlippagePct: 0.5 });
     expect(parseCosts(null)).toEqual(DEFAULT_COSTS);
   });
 });
@@ -48,7 +48,7 @@ describe("momentum: recompute from the traded prices", () => {
   });
 
   it("applies the chosen slippage and brokerage to an old trade", () => {
-    const p = repriceMomentum(stored(94.25, 120.4), { brokeragePerOrder: 0, momentumSlippagePct: 0.1, spreadSlippagePts: 0.5 });
+    const p = repriceMomentum(stored(94.25, 120.4), { brokeragePerOrder: 0, momentumSlippagePct: 0.1, spreadSlippagePct: 0.5 });
     expect(p.fill).toBe(94.34); // 94.25 × 1.001
     expect(p.exitPrice).toBe(120.28); // 120.40 × 0.999
     const gross = (120.28 - 94.34) * 65;
@@ -84,26 +84,26 @@ describe("spread: recompute from the traded prices", () => {
     expect(spreadMarket(stored())).toEqual({ sellEntry: 110.35, buyEntry: 22.6, sellExit: 95.1, buyExit: 18.05 });
   });
 
-  it("leaves a trade unchanged at the default costs", () => {
-    const r = stored();
-    const p = repriceSpread(r, DEFAULT_COSTS);
-    expect(p).toMatchObject({ sellEntry: r.sellEntry, buyEntry: r.buyEntry, sellExit: r.sellExit, buyExit: r.buyExit });
-    expect(p.pnl).toBeCloseTo(r.pnl, 6);
+  it("applies the default 0.5% to each traded price", () => {
+    const p = repriceSpread(stored(), DEFAULT_COSTS);
+    // 110.35 × 0.995, 22.6 × 1.005, 95.1 × 1.005, 18.05 × 0.995 (to the paisa)
+    expect(p).toMatchObject({ sellEntry: 109.8, buyEntry: 22.71, sellExit: 95.58, buyExit: 17.96 });
+    expect(p.pnl).toBeCloseTo(spreadPnl(65, 109.8, 95.58, 22.71, 17.96).net, 6);
   });
 
-  it("applies the chosen points slippage and brokerage", () => {
-    const p = repriceSpread(stored(), { brokeragePerOrder: 5, momentumSlippagePct: 0.5, spreadSlippagePts: 1 });
-    expect(p).toMatchObject({ sellEntry: 109.35, buyEntry: 23.6, sellExit: 96.1, buyExit: 17.05 });
-    // Gross falls by 0.5 more point on each of the 4 orders × 65; brokerage 4 × ₹5 instead of 4 × ₹20.
-    const r = stored();
-    const grossDiff = spreadPnl(65, 109.35, 96.1, 23.6, 17.05).gross - spreadPnl(65, r.sellEntry, r.sellExit, r.buyEntry, r.buyExit).gross;
-    expect(grossDiff).toBeCloseTo(-130, 6);
-    expect(p.pnl).toBeCloseTo(spreadPnl(65, 109.35, 96.1, 23.6, 17.05, { ...OPTION_RATES, brokeragePerOrder: 5 }).net, 6);
+  it("applies the chosen % slippage and brokerage", () => {
+    const p = repriceSpread(stored(), { brokeragePerOrder: 5, momentumSlippagePct: 0.5, spreadSlippagePct: 1 });
+    expect(p).toMatchObject({ sellEntry: 109.25, buyEntry: 22.83, sellExit: 96.05, buyExit: 17.87 });
+    expect(p.pnl).toBeCloseTo(spreadPnl(65, 109.25, 96.05, 22.83, 17.87, { ...OPTION_RATES, brokeragePerOrder: 5 }).net, 6);
+  });
+
+  it("reads a setting saved in points before the switch to % as that many %", () => {
+    expect(parseCosts({ brokeragePerOrder: 20, momentumSlippagePct: 0.5, spreadSlippagePts: 0.3 }).spreadSlippagePct).toBe(0.3);
   });
 
   it("leaves open and skipped rows' P&L alone", () => {
-    const open = repriceSpread({ ...stored(), status: "open", sellExit: null, buyExit: null, pnl: null }, { ...DEFAULT_COSTS, spreadSlippagePts: 0.1 });
-    expect(open).toMatchObject({ sellEntry: 110.25, buyEntry: 22.7, sellExit: null, pnl: null });
+    const open = repriceSpread({ ...stored(), status: "open", sellExit: null, buyExit: null, pnl: null }, { ...DEFAULT_COSTS, spreadSlippagePct: 0.1 });
+    expect(open).toMatchObject({ sellEntry: 110.24, buyEntry: 22.62, sellExit: null, pnl: null });
     const skipped = repriceSpread({ status: "skipped", qty: 65, sellEntry: null, buyEntry: null, sellExit: null, buyExit: null, pnl: null }, DEFAULT_COSTS);
     expect(skipped.pnl).toBeNull();
   });

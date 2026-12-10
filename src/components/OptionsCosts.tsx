@@ -13,7 +13,7 @@ export function OptionsCosts({ costs, onChange, strategy }: {
   strategy: "momentum" | "spread";
 }) {
   const momentum = strategy === "momentum";
-  const slip = momentum ? costs.momentumSlippagePct : costs.spreadSlippagePts;
+  const slip = momentum ? costs.momentumSlippagePct : costs.spreadSlippagePct;
   return (
     <section className="card flex flex-wrap items-end gap-4">
       <div>
@@ -22,9 +22,9 @@ export function OptionsCosts({ costs, onChange, strategy }: {
           onChange={(b) => onChange({ ...costs, brokeragePerOrder: b })} />
       </div>
       <div>
-        <div className="label">Slippage per order ({momentum ? "% of the price" : "points"})</div>
-        <Segmented size="xs" options={SLIPPAGE_CHOICES.map((v) => ({ value: v, label: momentum ? `${v}%` : String(v) }))} value={slip}
-          onChange={(v) => onChange(momentum ? { ...costs, momentumSlippagePct: v } : { ...costs, spreadSlippagePts: v })} />
+        <div className="label">Slippage per order (% of the price)</div>
+        <Segmented size="xs" options={SLIPPAGE_CHOICES.map((v) => ({ value: v, label: `${v}%` }))} value={slip}
+          onChange={(v) => onChange(momentum ? { ...costs, momentumSlippagePct: v } : { ...costs, spreadSlippagePct: v })} />
       </div>
       <p className="max-w-sm text-xs text-slate-400">
         Applied to every trade, past ones too. STT, exchange, SEBI, stamp and GST are always included. Saved for both tabs and the Telegram alerts.

@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { optionSpread } from "@/db/schema";
 import { pickExpiry, priceAt, type OptionSide, type Tick } from "@/engine/options-momentum";
 import { closeFills, credit, direction, maxLoss, openFills, SPREAD_RULES, spreadLegs, spreadPnl } from "@/engine/options-spread";
-import { costsLabel, ratesFor, repriceSpread } from "@/engine/option-costs";
+import { buyAt, costsLabel, ratesFor, repriceSpread, sellAt } from "@/engine/option-costs";
 import { istNow } from "./candles";
 import { money } from "./format";
 import { NseClient, type ChainSnapshot } from "./nse-options";
@@ -98,7 +98,7 @@ export async function spreadTick(opts: { now?: { date: string; minutes: number }
   const actions: string[] = [];
   const msgs: string[] = [];
   const costs = await getCosts();
-  const cs = costs.spreadSlippagePts;
+  const cs = costs.spreadSlippagePct;
   const rates = ratesFor(costs);
 
   // 1. Close yesterday's spread at the 9:20:00 prices.
@@ -156,7 +156,7 @@ export async function spreadTick(opts: { now?: { date: string; minutes: number }
           const inserted = await db.insert(optionSpread).values(row).onConflictDoNothing().returning({ id: optionSpread.id });
           if (inserted.length) {
             actions.push(`opened ${dir}`);
-            const shown = openFills(s, b, { ...R, slippagePts: cs });
+            const shown = { sell: sellAt(s, cs), buy: buyAt(b, cs) };
             const c = credit(shown.sell, shown.buy);
             const move = spot - previousClose;
             msgs.push([

@@ -16,12 +16,12 @@ export interface CostSettings {
   brokeragePerOrder: number;
   /** Momentum buying: % of the price, against us on each side */
   momentumSlippagePct: number;
-  /** Overnight spread: points per order, against us */
-  spreadSlippagePts: number;
+  /** Overnight spread: % of the price per order, against us */
+  spreadSlippagePct: number;
 }
 
 export const BROKERAGE_CHOICES = [0, 5, 10, 20] as const;
-/** 0.1 … 1.0 in steps of 0.1 (% for momentum, points for the spread) */
+/** 0.1 … 1.0 % of the price, in steps of 0.1 */
 export const SLIPPAGE_CHOICES = Array.from({ length: 10 }, (_, i) => (i + 1) / 10);
 
 /** Slippage the paper engines record fills with. Stored rows depend on these: do not change without migrating them. */
@@ -30,7 +30,8 @@ export const RECORDED = { momentumSlippagePct: OPTION_RULES.slippagePct, spreadS
 export const DEFAULT_COSTS: CostSettings = {
   brokeragePerOrder: OPTION_RATES.brokeragePerOrder,
   momentumSlippagePct: RECORDED.momentumSlippagePct,
-  spreadSlippagePts: RECORDED.spreadSlippagePts,
+  // 0.5% of the price: the sold leg sits near ₹100, so about the 0.5 point the engine records.
+  spreadSlippagePct: 0.5,
 };
 
 const pick = (v: unknown, choices: readonly number[], fallback: number) => {
@@ -45,13 +46,14 @@ export function parseCosts(v: unknown): CostSettings {
   return {
     brokeragePerOrder: pick(o.brokeragePerOrder, BROKERAGE_CHOICES, DEFAULT_COSTS.brokeragePerOrder),
     momentumSlippagePct: pick(o.momentumSlippagePct, SLIPPAGE_CHOICES, DEFAULT_COSTS.momentumSlippagePct),
-    spreadSlippagePts: pick(o.spreadSlippagePts, SLIPPAGE_CHOICES, DEFAULT_COSTS.spreadSlippagePts),
+    // spreadSlippagePts: the key saved before the spread setting became a percentage (2026-12-10)
+    spreadSlippagePct: pick(o.spreadSlippagePct ?? o.spreadSlippagePts, SLIPPAGE_CHOICES, DEFAULT_COSTS.spreadSlippagePct),
   };
 }
 
 export const isDefaultCosts = (c: CostSettings) =>
   c.brokeragePerOrder === DEFAULT_COSTS.brokeragePerOrder && c.momentumSlippagePct === DEFAULT_COSTS.momentumSlippagePct
-  && c.spreadSlippagePts === DEFAULT_COSTS.spreadSlippagePts;
+  && c.spreadSlippagePct === DEFAULT_COSTS.spreadSlippagePct;
 
 /** F&O charge rates with the chosen brokerage (government charges unchanged). */
 export const ratesFor = (c: CostSettings) => ({ ...OPTION_RATES, brokeragePerOrder: c.brokeragePerOrder });
@@ -130,12 +132,13 @@ export function spreadMarket(r: SpreadRowIn) {
   return { sellEntry: up(r.sellEntry), buyEntry: down(r.buyEntry), sellExit: down(r.sellExit), buyExit: up(r.buyExit) };
 }
 
-/** A spread paper trade at the chosen costs (fills with the chosen slippage, net P&L with the chosen brokerage). */
+/** A spread paper trade at the chosen costs (fills with the chosen % slippage, net P&L with the chosen brokerage). */
 export function repriceSpread<T extends SpreadRowIn>(r: T, c: CostSettings): T {
   const m = spreadMarket(r);
-  const p = c.spreadSlippagePts;
-  const sell = (x: number | null) => (x == null ? null : paise(Math.max(0, x - p)));
-  const buy = (x: number | null) => (x == null ? null : paise(x + p));
+  // Stored fills carry the engine's 0.5 point; the chosen slippage is a % of each traded price.
+  const p = c.spreadSlippagePct;
+  const sell = (x: number | null) => (x == null ? null : sellAt(x, p));
+  const buy = (x: number | null) => (x == null ? null : buyAt(x, p));
   const out = { ...r, sellEntry: sell(m.sellEntry), buyEntry: buy(m.buyEntry), sellExit: buy(m.sellExit), buyExit: sell(m.buyExit) };
   if (r.status === "closed" && out.sellEntry != null && out.buyEntry != null && out.sellExit != null && out.buyExit != null) {
     out.pnl = spreadPnl(r.qty, out.sellEntry, out.sellExit, out.buyEntry, out.buyExit, ratesFor(c)).net;
@@ -145,4 +148,4 @@ export function repriceSpread<T extends SpreadRowIn>(r: T, c: CostSettings): T {
 
 /** "₹20/order · 0.5% slippage" style label. */
 export const costsLabel = (c: CostSettings, strategy: "momentum" | "spread") =>
-  `₹${c.brokeragePerOrder}/order, ${strategy === "momentum" ? `${c.momentumSlippagePct}%` : `${c.spreadSlippagePts} pt`} slippage`;
+  `₹${c.brokeragePerOrder}/order, ${strategy === "momentum" ? c.momentumSlippagePct : c.spreadSlippagePct}% slippage`;
