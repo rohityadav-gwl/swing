@@ -11,6 +11,7 @@ A swing-trading workspace for NSE stocks: dashboard, scanner, backtester and tra
   - **Signals:** NIFTY 50 by default, with one-click NIFTY 50/100/200/500 chips, more indices and sectors, a window (Today / 3 days / 1 week / 2 weeks), and a rule preset. **Take trade** opens an order form pre-filled with entry, SL, target, and quantity from ₹1L capital, with live risk/reward.
 - **Scanner (`/scanner`):** the full scan with every setting, a list of setups filtered out (and why), and **Take** buttons.
 - **Backtest (`/backtest`):** includes a **vs NIFTY 50 buy & hold** panel. The same capital goes into the index on day one. It compares total return, CAGR, max drawdown, return ÷ drawdown and capital utilization, shows both return curves on one chart, and adds NIFTY and difference columns to the year-by-year table. Saved runs keep the comparison. Also: period presets (1M, 3M, 6M, YTD, 1Y, 3Y, 5Y, since 2017, or custom dates) and rule presets (Your rules / Research best / Strict / No filters).
+- **Paper (`/paper`):** automatic paper accounts of the swing strategies (see below).
 - **History (`/history`):** saved backtests.
 
 Trades live in the `positions` table (a paper or real journal; the app never places orders with a broker).
@@ -99,6 +100,14 @@ Setup:
 3. Vercel → Settings → Environment Variables: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CRON_SECRET` (a long random string, e.g. `openssl rand -hex 32`). Redeploy. (`ALERT_INDEX` is no longer used: each strategy has its own list.)
 4. Test: `curl -H "Authorization: Bearer $CRON_SECRET" "https://<your-app>/api/cron/daily?mode=test"`.
 5. Pre-close alerts: on cron-job.org (free), create a job for `https://<your-app>/api/cron/daily?mode=preclose`, schedule 15:20 Mon–Fri, time zone Asia/Kolkata, request header `Authorization: Bearer <CRON_SECRET>`.
+
+## Paper trading: swing strategies (automatic)
+Each swing strategy trades its own paper account, never pooled and never written into the trade journal ([src/lib/paper.ts](src/lib/paper.ts), [src/lib/paper-trading.ts](src/lib/paper-trading.ts)):
+- **SMA bounce** on NIFTY 50 and **52-week high** on NIFTY 500: ₹5L each, "Your rules" (₹5,000 risk per trade, at most ₹1L per stock, 0.25% charges, new buys only while NIFTY is above its 50-SMA).
+- **Crypto 20-day breakout** (long and short): $1,000, "Your crypto rules" (5×, half at 1:2, rest trails the 20-EMA, funding included).
+- **How trades are decided:** the evening job (`mode=close`) replays the real engine from go-live (`PAPER_START`, 9 Dec 2026) to the last finished candle with the account's real capital limit. Entry at the signal candle's close, the strategy's stop loss and target, sizing, position limits, partial booking, trailing and charges are exactly the backtest's. A late or missed run only delays the alert, never changes the result. Account settings are the Dashboard's (`STOCK_PLANS`, `RULE_PRESETS`, `CRYPTO_PRESETS` in [src/components/presets.ts](src/components/presets.ts), via [src/lib/plans.ts](src/lib/plans.ts)).
+- Stored in `paper_trades`; new trades are reported as paper BUYs, new sales as paper SELLs in the evening Telegram summary, with each account's open positions, cash, equity, net P&L and return. A trade the replay no longer produces (data revised) is kept and flagged, never deleted. Stock accounts are not replayed on weekends.
+- **Paper page** (`/paper`): per account capital, cash, equity, net P&L, return, win rate, P&L curve, open positions (last close, unrealised P&L) and closed trades.
 
 ## NIFTY options momentum: live paper trading
 Your rules, paper-traded on NSE's free option chain ([src/engine/options-momentum.ts](src/engine/options-momentum.ts), [src/lib/options-paper.ts](src/lib/options-paper.ts)):

@@ -2,10 +2,8 @@ import "server-only";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { positions, signals } from "@/db/schema";
-import { EXEC_PARAMS } from "@/engine/execution";
-import { defaultsOf } from "@/engine/params";
 import { getStrategy } from "@/strategies";
-import { CRYPTO_PRESETS, CRYPTO_STRATEGY, MAX_PER_POSITION, RULE_PRESETS, STOCK_PLANS, STRATEGY_CAPITAL } from "@/components/presets";
+import { MAX_PER_POSITION, STOCK_PLANS, STRATEGY_CAPITAL } from "@/components/presets";
 import { addDays, istNow } from "./candles";
 import { deliveryCharges } from "./charges";
 import { money, num } from "./format";
@@ -13,6 +11,9 @@ import { getIndex } from "./indices";
 import { optionsSummary } from "./options-paper";
 import { spreadSummary } from "./options-spread";
 import { listPositions } from "./positions";
+import { paperSummary, syncAccount, type PaperRun } from "./paper";
+import { PAPER_ACCOUNTS } from "./paper-trading";
+import { cryptoPlan, stockPlans, type Market, type Plan } from "./plans";
 import { resolveRun, runUniverse, type MarketState } from "./runner";
 import { recentSignals, REPLAY_DAYS, type SignalRow } from "./scan";
 import { esc, sendTelegram } from "./telegram";
@@ -28,38 +29,9 @@ import { resolveUniverse } from "./universe";
  *
  *  - "preclose" (about 3:20 PM IST, weekdays): stocks only, today's unfinished candle. Buy alerts for the
  *    3:15–3:25 PM entry the backtest is based on (docs/research-preclose.md).
- *  - "close" (after 3:35 PM IST, every day): final stock signals, crypto signals, journal stop / target check,
- *    and a summary that is sent even when nothing happened, so silence always means something is broken.
+ *  - "close" (after 3:35 PM IST, every day): final stock signals, crypto signals, the paper accounts (src/lib/paper.ts),
+ *    journal stop / target check, and a summary that is sent even when nothing happened, so silence always means something is broken.
  */
-
-type Market = "stock" | "crypto";
-
-interface Plan {
-  market: Market;
-  index: string;
-  strategy: string;
-  params: Record<string, number>;
-  exec: Record<string, number>;
-}
-
-/** Stocks: one plan per strategy ("Your rules" sizing, its own ₹5L and stock list), as on the Dashboard. */
-const stockPlans = (): Plan[] =>
-  STOCK_PLANS.map((sp) => ({
-    market: "stock",
-    index: sp.index,
-    strategy: sp.strategy,
-    params: {},
-    exec: { ...defaultsOf(EXEC_PARAMS), ...RULE_PRESETS.find((p) => p.id === "yours")!.exec },
-  }));
-
-/** Crypto: the Dashboard's crypto section ("Your crypto rules"). */
-const cryptoPlan = (): Plan => ({
-  market: "crypto",
-  index: "CRYPTO",
-  strategy: CRYPTO_STRATEGY.id,
-  params: { ...CRYPTO_STRATEGY.params },
-  exec: { ...defaultsOf(EXEC_PARAMS), ...CRYPTO_PRESETS[0].exec },
-});
 
 interface ScanOutcome {
   plan: Plan;
@@ -402,6 +374,23 @@ async function closeCheck(): Promise<CheckResult> {
       problems.push(`${m === "crypto" ? "Crypto" : "Stock"} scan failed: ${errText(e)}`);
       out.push("Scan failed (see below).");
     }
+  }
+
+  // Paper accounts: a second engine run per plan, now with its real capital limit (candles are cached by the scans above).
+  out.push("", "<b>📒 Paper trading · swing strategies</b>");
+  try {
+    const runs: PaperRun[] = [];
+    for (const acc of PAPER_ACCOUNTS) {
+      if (weekend && acc.market === "stock") { runs.push({ acc, skipped: "Market closed today (weekend)." }); continue; }
+      try {
+        runs.push({ acc, result: await syncAccount(acc) });
+      } catch (e) {
+        runs.push({ acc, error: e });
+      }
+    }
+    out.push(...(await paperSummary(runs, errText)));
+  } catch (e) {
+    problems.push(`Paper trading summary failed: ${errText(e)}`);
   }
 
   out.push("", "<b>NIFTY options · paper trading</b>");

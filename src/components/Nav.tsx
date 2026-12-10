@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, CandlestickChart, FlaskConical, History, LayoutDashboard, ScanSearch, TrendingUp } from "lucide-react";
+import { BarChart3, CandlestickChart, FlaskConical, History, LayoutDashboard, NotebookPen, ScanSearch, TrendingUp } from "lucide-react";
 
 const LINKS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/scanner", label: "Scanner", icon: ScanSearch },
+  { href: "/paper", label: "Paper", icon: NotebookPen },
   { href: "/options", label: "Options", icon: CandlestickChart },
   { href: "/oi-scan", label: "Max OI", icon: BarChart3 },
   { href: "/backtest", label: "Backtest", icon: FlaskConical },

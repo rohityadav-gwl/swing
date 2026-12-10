@@ -260,3 +260,45 @@ export const appState = pgTable("app_state", {
   value: jsonb("value").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Automatic paper trading of the swing strategies (src/lib/paper.ts), one account each: SMA bounce (₹5L),
+ * 52-week high (₹5L), crypto 20-day breakout ($1,000). Separate from the journal (`positions`): never mixed with
+ * real trades or their free money. Rows are the engine's replay since go-live, rewritten by the evening job.
+ * status: open | closed. `pnl` is net of charges (and funding); for an open trade it is marked at `lastPrice`.
+ */
+export const paperTrades = pgTable(
+  "paper_trades",
+  {
+    id: serial("id").primaryKey(),
+    account: text("account").notNull(), // sma-bounce | breakout-52w | crypto
+    market: text("market").notNull(), // stock | crypto
+    strategy: text("strategy").notNull(),
+    symbol: text("symbol").notNull(),
+    company: text("company").notNull().default(""),
+    side: text("side").notNull().default("long"),
+    entryDate: date("entry_date", { mode: "string" }).notNull(),
+    entryPrice: doublePrecision("entry_price").notNull(),
+    qty: doublePrecision("qty").notNull(),
+    /** Stop loss at entry (after the target is booked the rest trails; see legs) */
+    stopLoss: doublePrecision("stop_loss").notNull(),
+    target: doublePrecision("target").notNull(),
+    status: text("status").notNull(),
+    exitDate: date("exit_date", { mode: "string" }),
+    /** Average exit price over all legs */
+    exitPrice: doublePrecision("exit_price"),
+    exitReason: text("exit_reason"), // target | stop | gap-stop | gap-target | trail | time | liquidated
+    pnl: doublePrecision("pnl").notNull(),
+    /** Funding paid (+) or received (−), crypto only, already in pnl */
+    funding: doublePrecision("funding"),
+    /** Every sale in order (engine TradeLeg[]); an open trade ends with an "open" leg marked at the last close */
+    legs: jsonb("legs").notNull(),
+    lastPrice: doublePrecision("last_price").notNull(),
+    lastDate: date("last_date", { mode: "string" }).notNull(),
+    /** First run whose replay no longer had this trade (data revision); kept as recorded, never deleted */
+    missingSince: date("missing_since", { mode: "string" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("uq_paper_trades_key").on(t.account, t.symbol, t.entryDate), index("idx_paper_trades_account").on(t.account)],
+);
