@@ -6,7 +6,7 @@ import {
   entryLevels, exitFill, firstStop, OPTION_RULES, paperPnl, pickExpiry, pickReference, pickReferenceAt, priceAt, replayEntry, stopFor,
   type OptionSide, type Tick,
 } from "@/engine/options-momentum";
-import { buyAt, costsLabel, momentumPnl, rawBuy, repriceMomentum, sellAt, type CostSettings } from "@/engine/option-costs";
+import { type CostSettings, costsLabel, momentumPnl, rawBuy, repriceMomentum, slipBuy, slipSell, slipText } from "@/engine/option-costs";
 import { istNow } from "./candles";
 import { money } from "./format";
 import { getBeat, minutesSince, setBeat } from "./heartbeat";
@@ -83,8 +83,8 @@ async function closeTrade(row: Row, price: number, date: string, at: string, rea
     .where(and(eq(optionPaper.id, row.id), eq(optionPaper.status, "filled"))).returning({ id: optionPaper.id });
   if (!done.length) return null;
   // The message at the chosen costs (the row keeps the defaults).
-  const bought = buyAt(rawBuy(row.fill!), costs.momentumSlippagePct);
-  const sold = sellAt(price, costs.momentumSlippagePct);
+  const bought = slipBuy(rawBuy(row.fill!), costs.momentumSlippage, costs.momentumSlippageUnit);
+  const sold = slipSell(price, costs.momentumSlippage, costs.momentumSlippageUnit);
   const net = momentumPnl(row.qty, bought, sold, costs);
   return reason === "stop"
     ? `🔴 <b>Paper stop loss hit</b> at ${at.slice(0, 5)}: ${label(row)} traded ${rs(price)} (SL ${rs(row.stopLoss!)}). Sold ${rs(sold)} (bought ${rs(bought)}) → <b>${signed(net)}</b> after charges.`
@@ -189,7 +189,7 @@ export async function optionsTick(opts: { now?: { date: string; minutes: number 
       if (!done.length) continue;
       actions.push(`${row.side} filled`);
       msgs.push([
-        `🟢 <b>Paper BUY</b> ${label(row)} at <b>${rs(buyAt(e.last!, costs.momentumSlippagePct))}</b> (${e.fillTime!.slice(0, 5)}, traded ${rs(e.last!)} + ${costs.momentumSlippagePct}% slippage)`,
+        `🟢 <b>Paper BUY</b> ${label(row)} at <b>${rs(slipBuy(e.last!, costs.momentumSlippage, costs.momentumSlippageUnit))}</b> (${e.fillTime!.slice(0, 5)}, traded ${rs(e.last!)} + ${slipText(costs.momentumSlippage, costs.momentumSlippageUnit)} slippage)`,
         `  Base ${rs(row.base!)} → trigger ${rs(row.trigger!)}. SL-M at <b>${rs(stop)}</b> (50% of the buy). Exit next trading day 9:25 AM.`,
       ].join("\n"));
       row = { ...row, status: "filled", fill: e.fill, fillTime: e.fillTime, stopLoss: stop };

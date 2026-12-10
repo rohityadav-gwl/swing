@@ -7,7 +7,7 @@ import { OptionsCosts } from "./OptionsCosts";
 import { Segmented } from "./ui/Segmented";
 import { useApi } from "./ui/useApi";
 import { optionChargesDetail } from "@/engine/options-momentum";
-import { ratesFor, repriceMomentum, type CostSettings } from "@/engine/option-costs";
+import { ratesFor, repriceMomentum, slipText, type CostSettings } from "@/engine/option-costs";
 import { inr, num, pnlClass } from "@/lib/format";
 import { optionStats, tradesCsv, type GroupStats } from "@/lib/options-stats";
 
@@ -122,7 +122,8 @@ export function GroupTable({ title, first, rows }: { title: string; first: strin
 
 /** Every step of one paper order, with the charges spelled out. */
 function Steps({ r, rules, costs }: { r: Row; rules: Data["rules"]; costs: CostSettings }) {
-  const pct = costs.momentumSlippagePct;
+  const slip = slipText(costs.momentumSlippage, costs.momentumSlippageUnit);
+  const recorded = costs.momentumSlippageUnit === "pct" && costs.momentumSlippage === rules.slippagePct;
   const steps: string[] = [];
   if (r.strike == null) steps.push(`${r.baseTime ?? "9:20"}: no ${r.side} with premium ₹${rules.minPremium}–${rules.maxPremium}, so no trade on this side.`);
   else {
@@ -130,13 +131,13 @@ function Steps({ r, rules, costs }: { r: Row; rules: Data["rules"]; costs: CostS
     steps.push(`BUY stop-limit placed: trigger ${rs(r.trigger)} (${rules.entryMult}× ${rs(r.base)}), limit ${rs(r.limit)} (+${rules.limitPct * 100}%). Valid for the day.`);
     if (r.fill == null) steps.push(r.status === "no-fill" ? "The premium never reached the trigger within the limit before 3:30 PM, so no trade." : `Waiting. Last price ${rs(r.lastPrice)}.`);
     else {
-      steps.push(`${r.fillTime}: bought ${r.qty} at ${rs(r.fill)} (traded ${rs(r.marketFill)} + ${pct}% slippage). Paid ${inr(r.fill * r.qty)}.`);
-      steps.push(pct === rules.slippagePct
+      steps.push(`${r.fillTime}: bought ${r.qty} at ${rs(r.fill)} (traded ${rs(r.marketFill)} + ${slip} slippage). Paid ${inr(r.fill * r.qty)}.`);
+      steps.push(recorded
         ? `SL-M placed at ${rs(r.stopLoss)}, 50% of the buy price.`
         : `SL-M placed at ${rs(r.stopLoss)}, 50% of the buy price at the recorded ${rules.slippagePct}% slippage (the stop and exit stay as traded).`);
       if (r.exitPrice == null) steps.push(`Holding until 9:25 AM next trading day. Last price ${rs(r.lastPrice)}.`);
       else {
-        steps.push(`${day(r.exitDate)} ${r.exitTime}: ${r.exitReason === "stop" ? "stop loss hit" : "9:25 AM exit"}, sold at ${rs(r.exitPrice)} (traded ${rs(r.marketExit)} − ${pct}% slippage). Received ${inr(r.exitPrice * r.qty)}.`);
+        steps.push(`${day(r.exitDate)} ${r.exitTime}: ${r.exitReason === "stop" ? "stop loss hit" : "9:25 AM exit"}, sold at ${rs(r.exitPrice)} (traded ${rs(r.marketExit)} − ${slip} slippage). Received ${inr(r.exitPrice * r.qty)}.`);
         const c = optionChargesDetail(r.qty, r.fill, r.exitPrice, ratesFor(costs));
         const gross = (r.exitPrice - r.fill) * r.qty;
         steps.push(`Gross ${inr(gross, 2)} − charges ${inr(c.total, 2)} (brokerage ${inr(c.brokerage, 2)}, STT ${inr(c.stt, 2)}, exchange ${inr(c.exchange, 2)}, GST ${inr(c.gst, 2)}, stamp ${inr(c.stamp, 2)}, SEBI ${inr(c.sebi, 2)}) = net ${inr(r.pnl ?? 0, 2)}.`);
@@ -197,7 +198,7 @@ export function OptionsPaper({ costs, onCostsChange }: { costs: CostSettings; on
         <h1 className="text-lg font-semibold">NIFTY options momentum · paper trading</h1>
         <p className="text-sm text-slate-500">
           9:20 AM: CE and PE with premium ₹{rules.minPremium}–{rules.maxPremium} closest to ₹{rules.idealPremium}. Buy at +50%, stop loss 50% of the buy,
-          exit 9:25 AM next trading day. 1 lot ({rules.qty}), {costs.momentumSlippagePct}% slippage each side, ₹{costs.brokeragePerOrder} per order + STT and all charges.
+          exit 9:25 AM next trading day. 1 lot ({rules.qty}), {slipText(costs.momentumSlippage, costs.momentumSlippageUnit)} slippage each side, ₹{costs.brokeragePerOrder} per order + STT and all charges.
           Prices checked every minute from NSE. Paper only: no real orders.
         </p>
       </div>

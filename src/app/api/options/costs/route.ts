@@ -9,7 +9,7 @@ export async function GET() {
 }
 
 /**
- * POST { brokeragePerOrder, momentumSlippagePct, spreadSlippagePct }: saves them for the page, the Telegram alerts
+ * POST { brokeragePerOrder, momentumSlippage, momentumSlippageUnit, spreadSlippage, spreadSlippageUnit }: saves them for the page, the Telegram alerts
  * and the evening summary. A value outside the choices falls back to its default.
  */
 export async function POST(req: Request) {
