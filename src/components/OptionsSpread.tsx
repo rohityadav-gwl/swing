@@ -3,9 +3,11 @@
 import { Fragment, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { EquityChart } from "./EquityChart";
+import { OptionsCosts } from "./OptionsCosts";
 import { GroupTable, Stat } from "./OptionsPaper";
 import { useApi } from "./ui/useApi";
 import { spreadPnl } from "@/engine/options-spread";
+import { ratesFor, repriceSpread, type CostSettings } from "@/engine/option-costs";
 import { inr, num, pnlClass } from "@/lib/format";
 import { spreadGross, spreadStats } from "@/lib/spread-stats";
 
@@ -46,18 +48,18 @@ const legs = (r: Row) => (r.sellStrike == null ? "—" : `Sell ${r.sellStrike} $
 const credit = (r: Row) => (r.sellEntry == null || r.buyEntry == null ? null : r.sellEntry - r.buyEntry);
 const move = (r: Row) => (r.spot == null || r.prevClose == null ? "—" : `${r.spot >= r.prevClose ? "+" : "−"}${num(Math.abs(r.spot - r.prevClose), 1)}`);
 
-function Steps({ r, rules }: { r: Row; rules: Data["rules"] }) {
+function Steps({ r, rules, costs }: { r: Row; rules: Data["rules"]; costs: CostSettings }) {
   const steps: string[] = [];
   if (r.spot != null && r.prevClose != null) steps.push(`${day(r.tradeDate)} ${rules.entryAt}: NIFTY ${num(r.spot, 2)} vs previous close ${num(r.prevClose, 2)} (${move(r)}) → ${r.direction ?? "flat"} day.`);
   if (r.status === "skipped") steps.push(`No trade: ${r.note}.`);
   else if (r.sellEntry != null && r.buyEntry != null) {
     const c = r.sellEntry - r.buyEntry;
-    steps.push(`Sold ${r.qty} × ${r.sellStrike} ${r.side} at ${rs(r.sellEntry)} and bought ${r.qty} × ${r.buyStrike} ${r.side} at ${rs(r.buyEntry)} (expiry ${day(r.expiry)}; ${rules.slippagePts} point slippage on each order).`);
+    steps.push(`Sold ${r.qty} × ${r.sellStrike} ${r.side} at ${rs(r.sellEntry)} and bought ${r.qty} × ${r.buyStrike} ${r.side} at ${rs(r.buyEntry)} (expiry ${day(r.expiry)}; ${costs.spreadSlippagePts} point slippage on each order).`);
     steps.push(`Credit ${rs(c)} × ${r.qty} = ${inr(c * r.qty)}. Most it can lose: (${rules.hedgeWidth} − ${num(c, 2)}) × ${r.qty} = ${inr(Math.max(0, rules.hedgeWidth - c) * r.qty)} + charges.`);
     if (r.sellExit == null || r.buyExit == null) steps.push(`Holding both until ${rules.exitAt} AM next trading day.`);
     else {
       steps.push(`${day(r.exitDate)} ${r.exitTime}: bought back the ${r.sellStrike} ${r.side} at ${rs(r.sellExit)}, sold the ${r.buyStrike} ${r.side} at ${rs(r.buyExit)}.`);
-      const p = spreadPnl(r.qty, r.sellEntry, r.sellExit, r.buyEntry, r.buyExit);
+      const p = spreadPnl(r.qty, r.sellEntry, r.sellExit, r.buyEntry, r.buyExit, ratesFor(costs));
       const d = p.detail;
       steps.push(`Gross ${inr(p.gross, 2)} − charges ${inr(p.charges, 2)} (brokerage ${inr(d.brokerage, 2)} for 4 orders, STT ${inr(d.stt, 2)}, exchange ${inr(d.exchange, 2)}, GST ${inr(d.gst, 2)}, stamp ${inr(d.stamp, 2)}, SEBI ${inr(d.sebi, 2)}) = net ${inr(r.pnl ?? 0, 2)}.`);
     }
@@ -69,18 +71,20 @@ function Steps({ r, rules }: { r: Row; rules: Data["rules"] }) {
   );
 }
 
-export function OptionsSpread() {
+export function OptionsSpread({ costs, onCostsChange }: { costs: CostSettings; onCostsChange: (c: CostSettings) => void }) {
   const { data, error } = useApi<Data>("/api/options/spread", { refreshMs: 60_000 });
   const [expanded, setExpanded] = useState<number | null>(null);
-  const s = useMemo(() => spreadStats(data?.rows ?? []), [data]);
+  // Every trade, past ones included, at the chosen brokerage and slippage.
+  const rows = useMemo(() => (data?.rows ?? []).map((r) => repriceSpread(r, costs)), [data, costs]);
+  const s = useMemo(() => spreadStats(rows), [rows]);
 
   if (error && !data) return <div className="card text-sm text-rose-600">{error}</div>;
   if (!data) return <div className="card h-40 animate-pulse" />;
   if (!data.dbEnabled) return <div className="card text-sm text-slate-500">Paper trading needs Postgres. Set DATABASE_URL (see README).</div>;
 
   const { rules, today } = data;
-  const open = data.rows.filter((r) => r.status === "open");
-  const todays = data.rows.find((r) => r.tradeDate === today);
+  const open = rows.filter((r) => r.status === "open");
+  const todays = rows.find((r) => r.tradeDate === today);
 
   return (
     <div className="space-y-4">
@@ -89,10 +93,12 @@ export function OptionsSpread() {
         <p className="text-sm text-slate-500">
           {rules.entryAt} PM: if NIFTY is up on the day, sell the ATM PE and buy the PE {rules.hedgeWidth} points lower; if down, sell the ATM CE and buy
           the CE {rules.hedgeWidth} points higher. Nearest expiry after today. Exit both at {rules.exitAt} AM next trading day. No stop loss: the bought
-          option caps the loss. 1 lot ({rules.qty}), {rules.slippagePts} point slippage per order, ₹{data.rates.brokeragePerOrder} per order + STT and all charges.
+          option caps the loss. 1 lot ({rules.qty}), {costs.spreadSlippagePts} point slippage per order, ₹{costs.brokeragePerOrder} per order + STT and all charges.
           Prices from NSE. Paper only: no real orders.
         </p>
       </div>
+
+      <OptionsCosts costs={costs} onChange={onCostsChange} strategy="spread" />
 
       <section className="card">
         <h2 className="card-title mb-3">Now</h2>
@@ -153,7 +159,7 @@ export function OptionsSpread() {
               <tr><th>Date</th><th>NIFTY move</th><th>Spread</th><th>Expiry</th><th>Entry sell / buy</th><th>Credit</th><th>Exit buy back / sell</th><th>Gross</th><th>Charges</th><th>Net P&amp;L</th></tr>
             </thead>
             <tbody>
-              {data.rows.map((r) => {
+              {rows.map((r) => {
                 const isOpen = expanded === r.id;
                 const closed = r.status === "closed";
                 const gross = closed ? spreadGross(r) : null;
@@ -174,14 +180,14 @@ export function OptionsSpread() {
                     {isOpen && (
                       <tr>
                         <td colSpan={10} className="bg-slate-50 px-6 py-3 whitespace-normal dark:bg-slate-900/60">
-                          <div className="sticky left-6 max-w-3xl"><Steps r={r} rules={rules} /></div>
+                          <div className="sticky left-6 max-w-3xl"><Steps r={r} rules={rules} costs={costs} /></div>
                         </td>
                       </tr>
                     )}
                   </Fragment>
                 );
               })}
-              {data.rows.length === 0 && <tr><td colSpan={10} className="py-6 text-center text-slate-500">No paper spreads yet. The first one opens at {rules.entryAt} PM on the next trading day.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={10} className="py-6 text-center text-slate-500">No paper spreads yet. The first one opens at {rules.entryAt} PM on the next trading day.</td></tr>}
             </tbody>
           </table>
         </div>

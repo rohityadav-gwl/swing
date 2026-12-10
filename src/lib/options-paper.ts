@@ -6,10 +6,12 @@ import {
   entryLevels, exitFill, firstStop, OPTION_RULES, paperPnl, pickExpiry, pickReference, pickReferenceAt, priceAt, replayEntry, stopFor,
   type OptionSide, type Tick,
 } from "@/engine/options-momentum";
+import { buyAt, costsLabel, momentumPnl, rawBuy, repriceMomentum, sellAt, type CostSettings } from "@/engine/option-costs";
 import { istNow } from "./candles";
 import { money } from "./format";
 import { getBeat, minutesSince, setBeat } from "./heartbeat";
 import { NseClient, type ChainSnapshot } from "./nse-options";
+import { getCosts } from "./option-costs";
 import { sendTelegram } from "./telegram";
 
 /**
@@ -20,6 +22,8 @@ import { sendTelegram } from "./telegram";
  *  3. exits open paper trades at the 50% stop loss, or at the 9:25:00 price on the next trading day.
  * Prices come from NSE's intraday history (a trade about every 10 seconds), so a late or missed check changes
  * when the Telegram alert arrives, not the paper result.
+ * Rows store fills at the default 0.5% slippage and the P&L at the default costs; the Telegram lines show prices and
+ * P&L at the cost settings chosen on the Options page (src/engine/option-costs.ts), like the page does.
  */
 
 const R = OPTION_RULES;
@@ -71,16 +75,20 @@ async function tradesOf(nse: NseClient, chains: Chains, row: Row, date: string, 
 }
 
 /** Closes a paper trade (guarded, so two overlapping checks cannot close it twice). Returns the Telegram line. */
-async function closeTrade(row: Row, price: number, date: string, at: string, reason: "stop" | "time"): Promise<string | null> {
+async function closeTrade(row: Row, price: number, date: string, at: string, reason: "stop" | "time", costs: CostSettings): Promise<string | null> {
   const exit = exitFill(price);
   const pnl = paperPnl(row.qty, row.fill!, exit);
   const done = await db!.update(optionPaper)
     .set({ status: "closed", exitDate: date, exitTime: at.slice(0, 5), exitPrice: exit, exitReason: reason, pnl, lastPrice: price, lastCheck: new Date() })
     .where(and(eq(optionPaper.id, row.id), eq(optionPaper.status, "filled"))).returning({ id: optionPaper.id });
   if (!done.length) return null;
+  // The message at the chosen costs (the row keeps the defaults).
+  const bought = buyAt(rawBuy(row.fill!), costs.momentumSlippagePct);
+  const sold = sellAt(price, costs.momentumSlippagePct);
+  const net = momentumPnl(row.qty, bought, sold, costs);
   return reason === "stop"
-    ? `🔴 <b>Paper stop loss hit</b> at ${at.slice(0, 5)}: ${label(row)} traded ${rs(price)} (SL ${rs(row.stopLoss!)}). Sold ${rs(exit)} (bought ${rs(row.fill!)}) → <b>${signed(pnl)}</b> after charges.`
-    : `⏰ <b>9:25 exit</b>: ${label(row)} at the 9:25:00 price ${rs(price)}, sold ${rs(exit)} (bought ${rs(row.fill!)}) → <b>${signed(pnl)}</b> after charges.`;
+    ? `🔴 <b>Paper stop loss hit</b> at ${at.slice(0, 5)}: ${label(row)} traded ${rs(price)} (SL ${rs(row.stopLoss!)}). Sold ${rs(sold)} (bought ${rs(bought)}) → <b>${signed(net)}</b> after charges.`
+    : `⏰ <b>9:25 exit</b>: ${label(row)} at the 9:25:00 price ${rs(price)}, sold ${rs(sold)} (bought ${rs(bought)}) → <b>${signed(net)}</b> after charges.`;
 }
 
 /** `opts.now` (IST date + minutes since midnight) is for tests only; the route always uses the real time. */
@@ -112,6 +120,7 @@ export async function optionsTick(opts: { now?: { date: string; minutes: number 
 
   const actions: string[] = [];
   const msgs: string[] = [];
+  const costs = await getCosts();
 
   // 1. The day's reference options, always at NSE's 9:20:00 prices (even when this check runs later).
   if (selecting && todayExpiry) {
@@ -180,7 +189,7 @@ export async function optionsTick(opts: { now?: { date: string; minutes: number 
       if (!done.length) continue;
       actions.push(`${row.side} filled`);
       msgs.push([
-        `🟢 <b>Paper BUY</b> ${label(row)} at <b>${rs(e.fill)}</b> (${e.fillTime!.slice(0, 5)}, traded ${rs(e.last!)} + ${R.slippagePct}% slippage)`,
+        `🟢 <b>Paper BUY</b> ${label(row)} at <b>${rs(buyAt(e.last!, costs.momentumSlippagePct))}</b> (${e.fillTime!.slice(0, 5)}, traded ${rs(e.last!)} + ${costs.momentumSlippagePct}% slippage)`,
         `  Base ${rs(row.base!)} → trigger ${rs(row.trigger!)}. SL-M at <b>${rs(stop)}</b> (50% of the buy). Exit next trading day 9:25 AM.`,
       ].join("\n"));
       row = { ...row, status: "filled", fill: e.fill, fillTime: e.fillTime, stopLoss: stop };
@@ -190,10 +199,10 @@ export async function optionsTick(opts: { now?: { date: string; minutes: number 
     const nextDay = row.tradeDate < now.date;
     const hit = nextDay ? firstStop(ticks, row.stopLoss!, "00:00:00", EXIT_AT) : firstStop(ticks, row.stopLoss!, sec(row.fillTime ?? "00:00"));
     let msg: string | null = null;
-    if (hit) msg = await closeTrade(row, hit.price, now.date, hit.time, "stop");
+    if (hit) msg = await closeTrade(row, hit.price, now.date, hit.time, "stop", costs);
     else if (nextDay && time >= R.exitAt) {
       const p = priceAt(ticks, EXIT_AT) ?? ticks[0]?.price;
-      if (p != null) msg = await closeTrade(row, p, now.date, history && priceAt(ticks, EXIT_AT) != null ? EXIT_AT : sec(time), "time");
+      if (p != null) msg = await closeTrade(row, p, now.date, history && priceAt(ticks, EXIT_AT) != null ? EXIT_AT : sec(time), "time", costs);
     } else {
       await db.update(optionPaper).set({ lastPrice: last, lastCheck: new Date() }).where(eq(optionPaper.id, row.id));
     }
@@ -255,7 +264,9 @@ export async function optionsSummary(): Promise<string[]> {
     .where(and(inArray(optionPaper.status, ["watching", "triggered"]), eq(optionPaper.tradeDate, today), isNotNull(optionPaper.strike)))
     .catch(() => undefined);
 
-  const rows = await db.select().from(optionPaper);
+  // Prices and P&L at the cost settings chosen on the Options page.
+  const costs = await getCosts();
+  const rows = (await db.select().from(optionPaper)).map((r) => repriceMomentum(r, costs));
   const todays = rows.filter((r) => r.tradeDate === today);
   const out: string[] = [];
   for (const r of todays) {
@@ -279,7 +290,7 @@ export async function optionsSummary(): Promise<string[]> {
   if (closed.length) {
     const net = closed.reduce((a, r) => a + (r.pnl ?? 0), 0);
     const wins = closed.filter((r) => (r.pnl ?? 0) > 0).length;
-    out.push(`Paper total: ${closed.length} trades, ${Math.round((wins / closed.length) * 100)}% winners, <b>${signed(net)}</b> after charges and slippage.`);
+    out.push(`Paper total: ${closed.length} trades, ${Math.round((wins / closed.length) * 100)}% winners, <b>${signed(net)}</b> after charges and slippage (${costsLabel(costs, "momentum")}).`);
   }
   return out;
 }

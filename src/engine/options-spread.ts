@@ -1,4 +1,4 @@
-import { optionChargesDetail } from "./options-momentum";
+import { OPTION_RATES, optionChargesDetail } from "./options-momentum";
 
 /**
  * NIFTY overnight hedged option selling (researched Dec 2026, paper-traded live from NSE's option chain):
@@ -70,10 +70,10 @@ export const maxLoss = (sellFill: number, buyFill: number, rules: SpreadRules = 
  * P&L of a closed spread. The sold leg: sold at `sellIn`, bought back at `sellOut`.
  * The hedge: bought at `buyIn`, sold at `buyOut`. Prices are fills (slippage included). Four orders.
  */
-export function spreadPnl(qty: number, sellIn: number, sellOut: number, buyIn: number, buyOut: number) {
+export function spreadPnl(qty: number, sellIn: number, sellOut: number, buyIn: number, buyOut: number, rates = OPTION_RATES) {
   const gross = ((sellIn - sellOut) + (buyOut - buyIn)) * qty;
-  const sold = optionChargesDetail(qty, sellOut, sellIn);
-  const hedge = optionChargesDetail(qty, buyIn, buyOut);
+  const sold = optionChargesDetail(qty, sellOut, sellIn, rates);
+  const hedge = optionChargesDetail(qty, buyIn, buyOut, rates);
   const charges = sold.total + hedge.total;
   return {
     gross,

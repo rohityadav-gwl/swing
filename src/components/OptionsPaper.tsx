@@ -3,13 +3,15 @@
 import { Fragment, useMemo, useState } from "react";
 import { ChevronRight, Download } from "lucide-react";
 import { EquityChart } from "./EquityChart";
+import { OptionsCosts } from "./OptionsCosts";
 import { Segmented } from "./ui/Segmented";
 import { useApi } from "./ui/useApi";
 import { optionChargesDetail } from "@/engine/options-momentum";
+import { ratesFor, repriceMomentum, type CostSettings } from "@/engine/option-costs";
 import { inr, num, pnlClass } from "@/lib/format";
 import { optionStats, tradesCsv, type GroupStats } from "@/lib/options-stats";
 
-interface Row {
+interface StoredRow {
   id: number;
   tradeDate: string;
   side: "CE" | "PE";
@@ -32,9 +34,12 @@ interface Row {
   lastPrice: number | null;
 }
 
+/** A row at the chosen costs: fill / exitPrice / pnl recomputed, marketFill / marketExit the traded prices. */
+type Row = StoredRow & { marketFill: number | null; marketExit: number | null };
+
 interface Data {
   dbEnabled: boolean;
-  rows: Row[];
+  rows: StoredRow[];
   today: string;
   rules: { minPremium: number; maxPremium: number; idealPremium: number; entryMult: number; limitPct: number; qty: number; slippagePct: number };
   rates: { brokeragePerOrder: number };
@@ -116,7 +121,8 @@ export function GroupTable({ title, first, rows }: { title: string; first: strin
 }
 
 /** Every step of one paper order, with the charges spelled out. */
-function Steps({ r, rules }: { r: Row; rules: Data["rules"] }) {
+function Steps({ r, rules, costs }: { r: Row; rules: Data["rules"]; costs: CostSettings }) {
+  const pct = costs.momentumSlippagePct;
   const steps: string[] = [];
   if (r.strike == null) steps.push(`${r.baseTime ?? "9:20"}: no ${r.side} with premium ₹${rules.minPremium}–${rules.maxPremium}, so no trade on this side.`);
   else {
@@ -124,12 +130,14 @@ function Steps({ r, rules }: { r: Row; rules: Data["rules"] }) {
     steps.push(`BUY stop-limit placed: trigger ${rs(r.trigger)} (${rules.entryMult}× ${rs(r.base)}), limit ${rs(r.limit)} (+${rules.limitPct * 100}%). Valid for the day.`);
     if (r.fill == null) steps.push(r.status === "no-fill" ? "The premium never reached the trigger within the limit before 3:30 PM, so no trade." : `Waiting. Last price ${rs(r.lastPrice)}.`);
     else {
-      steps.push(`${r.fillTime}: bought ${r.qty} at ${rs(r.fill)} (market + ${rules.slippagePct}% slippage). Paid ${inr(r.fill * r.qty)}.`);
-      steps.push(`SL-M placed at ${rs(r.stopLoss)}, 50% of the buy price.`);
+      steps.push(`${r.fillTime}: bought ${r.qty} at ${rs(r.fill)} (traded ${rs(r.marketFill)} + ${pct}% slippage). Paid ${inr(r.fill * r.qty)}.`);
+      steps.push(pct === rules.slippagePct
+        ? `SL-M placed at ${rs(r.stopLoss)}, 50% of the buy price.`
+        : `SL-M placed at ${rs(r.stopLoss)}, 50% of the buy price at the recorded ${rules.slippagePct}% slippage (the stop and exit stay as traded).`);
       if (r.exitPrice == null) steps.push(`Holding until 9:25 AM next trading day. Last price ${rs(r.lastPrice)}.`);
       else {
-        steps.push(`${day(r.exitDate)} ${r.exitTime}: ${r.exitReason === "stop" ? "stop loss hit" : "9:25 AM exit"}, sold at ${rs(r.exitPrice)} (market − ${rules.slippagePct}% slippage). Received ${inr(r.exitPrice * r.qty)}.`);
-        const c = optionChargesDetail(r.qty, r.fill, r.exitPrice);
+        steps.push(`${day(r.exitDate)} ${r.exitTime}: ${r.exitReason === "stop" ? "stop loss hit" : "9:25 AM exit"}, sold at ${rs(r.exitPrice)} (traded ${rs(r.marketExit)} − ${pct}% slippage). Received ${inr(r.exitPrice * r.qty)}.`);
+        const c = optionChargesDetail(r.qty, r.fill, r.exitPrice, ratesFor(costs));
         const gross = (r.exitPrice - r.fill) * r.qty;
         steps.push(`Gross ${inr(gross, 2)} − charges ${inr(c.total, 2)} (brokerage ${inr(c.brokerage, 2)}, STT ${inr(c.stt, 2)}, exchange ${inr(c.exchange, 2)}, GST ${inr(c.gst, 2)}, stamp ${inr(c.stamp, 2)}, SEBI ${inr(c.sebi, 2)}) = net ${inr(r.pnl ?? 0, 2)}.`);
       }
@@ -142,20 +150,22 @@ function Steps({ r, rules }: { r: Row; rules: Data["rules"] }) {
   );
 }
 
-export function OptionsPaper() {
+export function OptionsPaper({ costs, onCostsChange }: { costs: CostSettings; onCostsChange: (c: CostSettings) => void }) {
   const { data, error } = useApi<Data>("/api/options", { refreshMs: 60_000 });
+  // Every trade, past ones included, at the chosen brokerage and slippage.
+  const rows = useMemo<Row[]>(() => (data?.rows ?? []).map((r) => repriceMomentum(r, costs)), [data, costs]);
   const [period, setPeriod] = useState<Period>("all");
   const [custom, setCustom] = useState({ from: "", to: "" });
   const [side, setSide] = useState<"all" | "CE" | "PE">("all");
-  const [show, setShow] = useState<"all" | "trades" | "skipped">("all");
+  const [show, setShow] = useState<"all" | "trades" | "skipped">("trades");
   const [sort, setSort] = useState<"new" | "old" | "best" | "worst">("new");
   const [expanded, setExpanded] = useState<number | null>(null);
 
   const today = data?.today ?? "";
   const range = period === "custom" ? { from: custom.from || "0000-01-01", to: custom.to || "9999-12-31" } : { from: periodFrom(period, today), to: "9999-12-31" };
   const filtered = useMemo(
-    () => (data?.rows ?? []).filter((r) => r.tradeDate >= range.from && r.tradeDate <= range.to && (side === "all" || r.side === side)),
-    [data, range.from, range.to, side],
+    () => rows.filter((r) => r.tradeDate >= range.from && r.tradeDate <= range.to && (side === "all" || r.side === side)),
+    [rows, range.from, range.to, side],
   );
   const s = useMemo(() => optionStats(filtered), [filtered]);
   const list = useMemo(() => {
@@ -169,8 +179,8 @@ export function OptionsPaper() {
   if (!data.dbEnabled) return <div className="card text-sm text-slate-500">Paper trading needs Postgres. Set DATABASE_URL (see README).</div>;
 
   const { rules } = data;
-  const todays = data.rows.filter((r) => r.tradeDate === today);
-  const held = data.rows.filter((r) => r.status === "filled" && r.tradeDate !== today);
+  const todays = rows.filter((r) => r.tradeDate === today);
+  const held = rows.filter((r) => r.status === "filled" && r.tradeDate !== today);
 
   function download() {
     const blob = new Blob([tradesCsv(list)], { type: "text/csv" });
@@ -187,10 +197,12 @@ export function OptionsPaper() {
         <h1 className="text-lg font-semibold">NIFTY options momentum · paper trading</h1>
         <p className="text-sm text-slate-500">
           9:20 AM: CE and PE with premium ₹{rules.minPremium}–{rules.maxPremium} closest to ₹{rules.idealPremium}. Buy at +50%, stop loss 50% of the buy,
-          exit 9:25 AM next trading day. 1 lot ({rules.qty}), {rules.slippagePct}% slippage each side, ₹{data.rates.brokeragePerOrder} per order + STT and all charges.
+          exit 9:25 AM next trading day. 1 lot ({rules.qty}), {costs.momentumSlippagePct}% slippage each side, ₹{costs.brokeragePerOrder} per order + STT and all charges.
           Prices checked every minute from NSE. Paper only: no real orders.
         </p>
       </div>
+
+      <OptionsCosts costs={costs} onChange={onCostsChange} strategy="momentum" />
 
       <section className="card">
         <h2 className="card-title mb-3">Today · {day(today)}</h2>
@@ -327,7 +339,7 @@ export function OptionsPaper() {
                     {open && (
                       <tr>
                         <td colSpan={13} className="bg-slate-50 px-6 py-3 whitespace-normal dark:bg-slate-900/60">
-                          <div className="sticky left-6 max-w-3xl"><Steps r={r} rules={rules} /></div>
+                          <div className="sticky left-6 max-w-3xl"><Steps r={r} rules={rules} costs={costs} /></div>
                         </td>
                       </tr>
                     )}

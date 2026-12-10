@@ -4,9 +4,11 @@ import { db } from "@/db";
 import { optionSpread } from "@/db/schema";
 import { pickExpiry, priceAt, type OptionSide, type Tick } from "@/engine/options-momentum";
 import { closeFills, credit, direction, maxLoss, openFills, SPREAD_RULES, spreadLegs, spreadPnl } from "@/engine/options-spread";
+import { costsLabel, ratesFor, repriceSpread } from "@/engine/option-costs";
 import { istNow } from "./candles";
 import { money } from "./format";
 import { NseClient, type ChainSnapshot } from "./nse-options";
+import { getCosts } from "./option-costs";
 import { sendTelegram } from "./telegram";
 import { fetchMinuteCloseAt } from "./yahoo";
 
@@ -17,6 +19,8 @@ import { fetchMinuteCloseAt } from "./yahoo";
  *     the previous close),
  *  2. from 9:20 AM on the next trading day, closes it at NSE's 9:20:00 prices.
  * Prices come from NSE's intraday history, so a late check changes when the alert arrives, not the paper result.
+ * Rows store fills at the default 0.5 point slippage and the P&L at the default costs; the Telegram lines show prices
+ * and P&L at the cost settings chosen on the Options page (src/engine/option-costs.ts), like the page does.
  */
 
 const R = SPREAD_RULES;
@@ -90,6 +94,9 @@ export async function spreadTick(opts: { now?: { date: string; minutes: number }
 
   const actions: string[] = [];
   const msgs: string[] = [];
+  const costs = await getCosts();
+  const cs = costs.spreadSlippagePts;
+  const rates = ratesFor(costs);
 
   // 1. Close yesterday's spread at the 9:20:00 prices.
   for (const r of exiting ? open : []) {
@@ -110,10 +117,13 @@ export async function spreadTick(opts: { now?: { date: string; minutes: number }
       .where(and(eq(optionSpread.id, r.id), eq(optionSpread.status, "open"))).returning({ id: optionSpread.id });
     if (!done.length) continue;
     actions.push(`closed ${r.tradeDate}`);
+    // The message at the chosen costs (the row keeps the defaults).
+    const v = repriceSpread({ ...r, status: "closed", sellExit: f.sellLeg, buyExit: f.buyLeg }, costs);
+    const vp = spreadPnl(r.qty, v.sellEntry!, v.sellExit!, v.buyEntry!, v.buyExit!, rates);
     msgs.push([
       `⏰ <b>Overnight spread · 9:20 exit</b> (paper): ${legs(r)}`,
-      `  Bought back ${r.sellStrike} ${side} at ${rs(f.sellLeg)} (sold ${rs(r.sellEntry!)}), sold ${r.buyStrike} ${side} at ${rs(f.buyLeg)} (bought ${rs(r.buyEntry!)})`,
-      `  → <b>${signed(p.net)}</b> after charges (${signed(p.gross)} before ${money(p.charges, "INR")} charges).`,
+      `  Bought back ${r.sellStrike} ${side} at ${rs(v.sellExit!)} (sold ${rs(v.sellEntry!)}), sold ${r.buyStrike} ${side} at ${rs(v.buyExit!)} (bought ${rs(v.buyEntry!)})`,
+      `  → <b>${signed(vp.net)}</b> after charges (${signed(vp.gross)} before ${money(vp.charges, "INR")} charges).`,
     ].join("\n"));
   }
 
@@ -140,12 +150,13 @@ export async function spreadTick(opts: { now?: { date: string; minutes: number }
           const inserted = await db.insert(optionSpread).values(row).onConflictDoNothing().returning({ id: optionSpread.id });
           if (inserted.length) {
             actions.push(`opened ${dir}`);
-            const c = credit(f.sell, f.buy);
+            const shown = openFills(s, b, { ...R, slippagePts: cs });
+            const c = credit(shown.sell, shown.buy);
             const move = spot - previousClose;
             msgs.push([
               `🧾 <b>Overnight spread · 3:25 PM</b> (paper) · NIFTY ${spot.toLocaleString("en-IN", { maximumFractionDigits: 2 })} (${move >= 0 ? "+" : "−"}${Math.abs(move).toFixed(1)} today → <b>${dir}</b>)`,
-              `  SELL <b>${l.sellStrike} ${l.side}</b> at ${rs(f.sell)} · BUY <b>${l.buyStrike} ${l.side}</b> at ${rs(f.buy)} (hedge) · expiry ${fmtExpiry(expiry)}`,
-              `  Credit ${rs(c)} × ${R.qty} = ${money(c * R.qty, "INR")}. Most it can lose: ${money(maxLoss(f.sell, f.buy), "INR")} + charges.`,
+              `  SELL <b>${l.sellStrike} ${l.side}</b> at ${rs(shown.sell)} · BUY <b>${l.buyStrike} ${l.side}</b> at ${rs(shown.buy)} (hedge) · expiry ${fmtExpiry(expiry)}`,
+              `  Credit ${rs(c)} × ${R.qty} = ${money(c * R.qty, "INR")}. Most it can lose: ${money(maxLoss(shown.sell, shown.buy), "INR")} + charges.`,
               expiryDay ? `<i>Today is an expiry day: using next week's contract (${fmtExpiry(expiry)}).</i>` : "",
               time > R.entryAt ? `<i>Sent late (check ran at ${time}); prices are NSE's 3:25:00 trades.</i>` : "",
               `Exit both at 9:20 AM next trading day. 1 lot (${R.qty}).`,
@@ -175,7 +186,9 @@ export async function spreadTick(opts: { now?: { date: string; minutes: number }
 export async function spreadSummary(): Promise<string[]> {
   if (!db) return [];
   const today = istNow().date;
-  const rows = await db.select().from(optionSpread);
+  // Prices and P&L at the cost settings chosen on the Options page.
+  const costs = await getCosts();
+  const rows = (await db.select().from(optionSpread)).map((r) => repriceSpread(r, costs));
   const out: string[] = [];
   const t = rows.find((r) => r.tradeDate === today);
   if (!t) out.push("No spread today (market closed, or no check ran between 3:25 and 3:35 PM).");
@@ -187,7 +200,7 @@ export async function spreadSummary(): Promise<string[]> {
   if (closed.length) {
     const net = closed.reduce((a, r) => a + (r.pnl ?? 0), 0);
     const wins = closed.filter((r) => (r.pnl ?? 0) > 0).length;
-    out.push(`Spread paper total: ${closed.length} trades, ${Math.round((wins / closed.length) * 100)}% winners, <b>${signed(net)}</b> after charges and slippage.`);
+    out.push(`Spread paper total: ${closed.length} trades, ${Math.round((wins / closed.length) * 100)}% winners, <b>${signed(net)}</b> after charges and slippage (${costsLabel(costs, "spread")}).`);
   }
   return out;
 }

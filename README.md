@@ -105,7 +105,7 @@ Your rules, paper-traded on NSE's free option chain ([src/engine/options-momentu
 - **9:20 AM**: per side (CE, PE), the option with premium ₹50–75 closest to ₹62.50, on the nearest expiry after today (a contract expiring today, even one moved earlier by a holiday, is skipped).
 - **Entry**: stop-limit BUY at 9:20 premium × 1.5, limit 2% above the trigger, DAY order. One entry per side per day, no re-entry.
 - **Exit**: SL-M at 50% of the actual buy price, otherwise 9:25 AM on the next trading day. No target.
-- **Paper costs**: 1 lot (65), 0.5% slippage on each side, ₹20 brokerage per order, STT 0.1% on the sell, exchange, SEBI, stamp duty, GST.
+- **Paper costs**: 1 lot (65), slippage on each side (default 0.5% of the price, choose 0.1–1.0%), brokerage per order (default ₹20, choose ₹0/5/10/20), plus the fixed STT 0.1% on the sell, exchange, SEBI, stamp duty, GST. Brokerage and slippage are chosen on the Options page (shared with the spread tab, saved in `app_state`, also used by the Telegram alerts and evening summary) and every trade, past ones included, is recomputed from the traded prices ([src/engine/option-costs.ts](src/engine/option-costs.ts)). Rows keep fills at the default 0.5% slippage; stop levels and exit times stay as traded.
 - Trades are stored in `option_paper`. Telegram: 9:20 picks, each paper buy, stop loss and 9:25 exit. The evening summary shows the day and the running total.
 - **Options page** (`/options`): today's picks and open trades, plus the full report: period and CE/PE filters, net/gross/charges, win rate, profit factor, drawdown, streaks, trigger hit rate, return on capital, running P&L chart, month / side / exit / weekday tables, and every trade step by step with its charges (CSV download).
 - NSE is only called while there is something to do (the 9:20 pick, a waiting order or an open trade); cookies and the expiry list are reused between minutes.
@@ -119,7 +119,7 @@ Setup: on cron-job.org, create a job for `https://<your-app>/api/cron/options`, 
 Researched Dec 2026 (Black-Scholes + India VIX model, 2024–26: about +₹2.2L on 1 lot, 59% winners, worst trade −₹9.6k; nearest weekly expiry only, next-week and monthly lost money). Paper-traded by the same minute checks ([src/engine/options-spread.ts](src/engine/options-spread.ts), [src/lib/options-spread.ts](src/lib/options-spread.ts)):
 - **3:25 PM**: NIFTY at 3:25 (Yahoo 1-minute) vs NSE's previous close. Up day: SELL the ATM PE, BUY the PE 200 points lower. Down day: SELL the ATM CE, BUY the CE 200 points higher. ATM = NIFTY rounded to 50. Nearest expiry after today. Entry window 3:25–3:35; prices are NSE's 3:25:00 trades.
 - **9:20 AM next trading day**: both legs closed at NSE's 9:20:00 prices. No stop loss; the bought option caps the loss at (200 − credit) × 65.
-- 1 lot (65), 0.5 point slippage per order, ₹20 per order (4 orders) + all charges. Stored in `option_spread`. Telegram at entry and exit; the evening summary shows the day and the running total. Second tab on the Options page.
+- 1 lot (65), slippage per order in points (default 0.5, choose 0.1–1.0 on the Options page), brokerage per order (default ₹20; 4 orders) + all charges. Stored fills use 0.5 point; the page and Telegram recompute every trade at the chosen settings. Stored in `option_spread`. Telegram at entry and exit; the evening summary shows the day and the running total. Second tab on the Options page.
 
 ## Run it
 ```bash
