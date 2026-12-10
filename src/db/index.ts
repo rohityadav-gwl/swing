@@ -12,7 +12,16 @@ function create(): DB | null {
   const url = process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL;
   if (!url) return null;
   // prepare: false — Supabase's transaction pooler (port 6543) cannot keep prepared statements between queries.
-  const client = postgres(url, { max: process.env.VERCEL ? 1 : 10, prepare: false });
+  // A Vercel instance lives on between the minute-by-minute cron calls. A pooled connection that went quiet can be
+  // dropped by the pooler without the client noticing, and every later query then waits forever (2026-12-10: every
+  // options check timed out). So close idle connections, renew old ones and give up on slow connects.
+  const client = postgres(url, {
+    max: process.env.VERCEL ? 1 : 10,
+    prepare: false,
+    idle_timeout: 20,
+    max_lifetime: 5 * 60,
+    connect_timeout: 10,
+  });
   return drizzle(client, { schema });
 }
 
