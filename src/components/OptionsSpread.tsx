@@ -109,6 +109,7 @@ export function OptionsSpread({ costs, onCostsChange }: { costs: CostSettings; o
       <section className="card">
         <h2 className="card-title mb-3">Now</h2>
         {open.length ? (
+          <div className="overflow-x-auto">
           <table className="tbl">
             <thead><tr><th>Entered</th><th>NIFTY</th><th>Direction</th><th>Spread</th><th>Expiry</th><th>Sold / bought at</th><th>Credit</th><th>Most it can lose</th></tr></thead>
             <tbody>
@@ -126,6 +127,7 @@ export function OptionsSpread({ costs, onCostsChange }: { costs: CostSettings; o
               ))}
             </tbody>
           </table>
+          </div>
         ) : (
           <p className="text-sm text-slate-500">
             {todays?.status === "skipped" ? `No spread today: ${todays.note}.` : `No open spread. The next one opens at ${rules.entryAt} PM on a trading day and closes at ${rules.exitAt} AM the next trading day.`}

@@ -5,9 +5,10 @@ import { ChevronRight, Download } from "lucide-react";
 import { EquityChart } from "./EquityChart";
 import { OptionsCosts } from "./OptionsCosts";
 import { Segmented } from "./ui/Segmented";
+import { OpenCard, UnrealisedLine } from "./ui/OpenCard";
 import { useApi } from "./ui/useApi";
 import { optionChargesDetail } from "@/engine/options-momentum";
-import { ratesFor, repriceMomentum, slipText, type CostSettings } from "@/engine/option-costs";
+import { momentumPnl, ratesFor, repriceMomentum, slipSell, slipText, type CostSettings } from "@/engine/option-costs";
 import { inr, num, pnlClass } from "@/lib/format";
 import { optionStats, tradesCsv, type GroupStats } from "@/lib/options-stats";
 
@@ -49,6 +50,13 @@ const rs = (n: number | null | undefined) => (n == null ? "—" : inr(n, 2));
 const day = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" }) : "—");
 const month = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
 const contract = (r: Row) => (r.strike == null ? `${r.side} —` : `${r.strike} ${r.side}`);
+/** An open (bought, not sold) trade marked at the last traded price: gross, and net if sold now with the chosen slippage and charges. */
+function markOpen(r: Row, c: CostSettings): { gross: number; net: number } | null {
+  if (r.status !== "filled" || r.fill == null || r.marketFill == null) return null;
+  const last = r.lastPrice ?? r.marketFill;
+  const exit = slipSell(last, c.momentumSlippage, c.momentumSlippageUnit);
+  return { gross: (last - r.marketFill) * r.qty, net: momentumPnl(r.qty, r.fill, exit, c) };
+}
 const pf = (g: GroupStats) => (g.profitFactor == null ? (g.trades ? "∞" : "—") : num(g.profitFactor));
 
 const STATUS: Record<Row["status"], { label: string; cls: string }> = {
@@ -61,7 +69,7 @@ const STATUS: Record<Row["status"], { label: string; cls: string }> = {
 };
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
-const PERIODS = [
+export const PERIODS = [
   { value: "all", label: "All" },
   { value: "1W", label: "1W" },
   { value: "1M", label: "1M" },
@@ -69,9 +77,9 @@ const PERIODS = [
   { value: "YTD", label: "YTD" },
   { value: "custom", label: "Custom" },
 ] as const;
-type Period = (typeof PERIODS)[number]["value"];
+export type Period = (typeof PERIODS)[number]["value"];
 
-function periodFrom(p: Period, today: string): string {
+export function periodFrom(p: Period, today: string): string {
   if (!today) return "0000-01-01";
   const d = new Date(`${today}T00:00:00Z`);
   if (p === "1W") d.setUTCDate(d.getUTCDate() - 7);
@@ -182,6 +190,9 @@ export function OptionsPaper({ costs, onCostsChange }: { costs: CostSettings; on
   const { rules } = data;
   const todays = rows.filter((r) => r.tradeDate === today);
   const held = rows.filter((r) => r.status === "filled" && r.tradeDate !== today);
+  const openMarks = rows.map((r) => markOpen(r, costs)).filter((m) => m != null);
+  const unrealised = openMarks.reduce((a, m) => a + m.net, 0);
+  const unrealisedGross = openMarks.reduce((a, m) => a + m.gross, 0);
 
   function download() {
     const blob = new Blob([tradesCsv(list)], { type: "text/csv" });
@@ -207,42 +218,93 @@ export function OptionsPaper({ costs, onCostsChange }: { costs: CostSettings; on
 
       <section className="card">
         <h2 className="card-title mb-3">Today · {day(today)}</h2>
+        {openMarks.length > 0 && <UnrealisedLine net={unrealised} gross={unrealisedGross} count={openMarks.length} />}
         {todays.length ? (
-          <div className="overflow-x-auto">
-            <table className="tbl">
-              <thead><tr><th>Option</th><th>Expiry</th><th>9:20 premium</th><th>Trigger / limit</th><th>Status</th><th>Bought</th><th>Stop loss</th><th>Last</th></tr></thead>
-              <tbody>
-                {todays.map((r) => (
-                  <tr key={r.id}>
-                    <td className="font-medium">{contract(r)}</td>
-                    <td>{r.strike == null ? "—" : day(r.expiry)}</td>
-                    <td>{rs(r.base)}</td>
-                    <td>{r.trigger == null ? "—" : `${rs(r.trigger)} / ${rs(r.limit)}`}</td>
-                    <td><span className={`badge ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span></td>
-                    <td>{r.fill == null ? "—" : `${rs(r.fill)} · ${r.fillTime}`}</td>
-                    <td>{rs(r.stopLoss)}</td>
-                    <td className={r.fill != null ? pnlClass((r.lastPrice ?? r.fill) - r.fill) : ""}>{rs(r.lastPrice)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="space-y-2 sm:hidden">
+              {todays.map((r) => {
+                const m = markOpen(r, costs);
+                return (
+                  <OpenCard
+                    key={r.id}
+                    title={contract(r)}
+                    badge={<span className={`badge ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span>}
+                    pnl={r.status === "closed" ? r.pnl : m ? m.net : undefined}
+                    pnlSub={r.status === "closed" ? "booked" : m ? "if sold now" : undefined}
+                    fields={[
+                      ["Expiry", r.strike == null ? "—" : day(r.expiry)],
+                      ["9:20 premium", rs(r.base)],
+                      ["Trigger / limit", r.trigger == null ? "—" : `${rs(r.trigger)} / ${rs(r.limit)}`],
+                      ["Bought", r.fill == null ? "—" : `${rs(r.fill)} · ${r.fillTime}`],
+                      ["Stop loss", rs(r.stopLoss)],
+                      ["Last", <span key="l" className={r.fill != null ? pnlClass((r.lastPrice ?? r.fill) - r.fill) : ""}>{rs(r.lastPrice)}</span>],
+                    ]}
+                  />
+                );
+              })}
+            </div>
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="tbl">
+                <thead><tr><th>Option</th><th>Expiry</th><th>9:20 premium</th><th>Trigger / limit</th><th>Status</th><th>Bought</th><th>Stop loss</th><th>Last</th><th title="Open: if sold at the last price, after slippage and charges. Closed: booked.">P&amp;L (net)</th></tr></thead>
+                <tbody>
+                  {todays.map((r) => {
+                    const m = markOpen(r, costs);
+                    const p = r.status === "closed" ? r.pnl : m?.net ?? null;
+                    return (
+                      <tr key={r.id}>
+                        <td className="font-medium">{contract(r)}</td>
+                        <td>{r.strike == null ? "—" : day(r.expiry)}</td>
+                        <td>{rs(r.base)}</td>
+                        <td>{r.trigger == null ? "—" : `${rs(r.trigger)} / ${rs(r.limit)}`}</td>
+                        <td><span className={`badge ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span></td>
+                        <td>{r.fill == null ? "—" : `${rs(r.fill)} · ${r.fillTime}`}</td>
+                        <td>{rs(r.stopLoss)}</td>
+                        <td className={r.fill != null ? pnlClass((r.lastPrice ?? r.fill) - r.fill) : ""}>{rs(r.lastPrice)}</td>
+                        <td className={`font-medium ${pnlClass(p ?? 0)}`}>{p == null ? "—" : <>{inr(p)}{m && <span className="text-xs font-normal text-slate-400"> open</span>}</>}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         ) : <p className="text-sm text-slate-500">No picks yet today. They are made at 9:20 AM on trading days.</p>}
         {held.length > 0 && (
           <>
             <h3 className="mt-4 mb-2 text-xs font-medium text-slate-500">Held from earlier days (exit 9:25 AM)</h3>
-            <table className="tbl">
-              <tbody>
-                {held.map((r) => (
-                  <tr key={r.id}>
-                    <td className="font-medium">{contract(r)} · {day(r.expiry)}</td>
-                    <td>bought {rs(r.fill)} on {day(r.tradeDate)}</td>
-                    <td>SL {rs(r.stopLoss)}</td>
-                    <td className={pnlClass((r.lastPrice ?? r.fill!) - r.fill!)}>last {rs(r.lastPrice)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="space-y-2 sm:hidden">
+              {held.map((r) => (
+                <OpenCard
+                  key={r.id}
+                  title={`${contract(r)} · ${day(r.expiry)}`}
+                  pnl={markOpen(r, costs)?.net ?? null}
+                  pnlSub="if sold now"
+                  fields={[
+                    ["Bought", `${rs(r.fill)} on ${day(r.tradeDate)}`],
+                    ["Stop loss", rs(r.stopLoss)],
+                    ["Last", <span key="l" className={pnlClass((r.lastPrice ?? r.fill!) - r.fill!)}>{rs(r.lastPrice)}</span>],
+                  ]}
+                />
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="tbl">
+                <tbody>
+                  {held.map((r) => {
+                    const m = markOpen(r, costs);
+                    return (
+                      <tr key={r.id}>
+                        <td className="font-medium">{contract(r)} · {day(r.expiry)}</td>
+                        <td>bought {rs(r.fill)} on {day(r.tradeDate)}</td>
+                        <td>SL {rs(r.stopLoss)}</td>
+                        <td className={pnlClass((r.lastPrice ?? r.fill!) - r.fill!)}>last {rs(r.lastPrice)}</td>
+                        <td className={`font-medium ${pnlClass(m?.net ?? 0)}`}>{m ? `${inr(m.net)} if sold now` : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </>
         )}
       </section>
@@ -269,6 +331,7 @@ export function OptionsPaper({ costs, onCostsChange }: { costs: CostSettings; on
         <Stat label="Net P&L" value={inr(s.net)} cls={pnlClass(s.net)} sub="after charges + slippage" />
         <Stat label="Gross P&L" value={inr(s.gross)} cls={pnlClass(s.gross)} sub="before charges" />
         <Stat label="Charges paid" value={inr(s.charges)} sub={s.trades ? `${inr(s.charges / s.trades)} per trade` : undefined} />
+        <Stat label="Unrealised P&L" value={openMarks.length ? inr(unrealised) : "—"} cls={pnlClass(unrealised)} sub={openMarks.length ? `${openMarks.length} open, if sold now` : "no open trade"} />
         <Stat label="Trades" value={String(s.trades)} sub={s.open ? `${s.open} still open` : "closed"} />
         <Stat label="Win rate" value={s.trades ? `${num(s.winRate, 1)}%` : "—"} sub={`${s.wins} wins / ${s.trades - s.wins} losses`} />
         <Stat label="Avg P&L / trade" value={s.trades ? inr(s.avg) : "—"} cls={pnlClass(s.avg)} sub={s.trades ? `${num(s.avgReturnPct, 1)}% of money paid` : undefined} />
@@ -334,7 +397,9 @@ export function OptionsPaper({ costs, onCostsChange }: { costs: CostSettings; on
                       </td>
                       <td className={pnlClass(gross ?? 0)}>{gross == null ? "—" : inr(gross)}</td>
                       <td className="text-slate-500">{gross == null ? "—" : inr(gross - (r.pnl ?? 0))}</td>
-                      <td className={`font-medium ${pnlClass(r.pnl ?? 0)}`}>{r.pnl == null ? "—" : inr(r.pnl)}</td>
+                      <td className={`font-medium ${pnlClass(r.pnl ?? markOpen(r, costs)?.net ?? 0)}`}>
+                        {r.pnl != null ? inr(r.pnl) : markOpen(r, costs) ? <span className="italic" title="Open: if sold at the last price, after charges">{inr(markOpen(r, costs)!.net)} <span className="text-xs font-normal text-slate-400">open</span></span> : "—"}
+                      </td>
                       <td className={pnlClass(r.pnl ?? 0)}>{r.pnl == null || !r.fill ? "—" : `${num((r.pnl / (r.fill * r.qty)) * 100, 1)}%`}</td>
                     </tr>
                     {open && (
