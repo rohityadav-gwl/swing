@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Stat } from "./OptionsPaper";
 import { useApi } from "./ui/useApi";
+import { chartHref } from "@/lib/chart-link";
 import { inr, num, pnlClass } from "@/lib/format";
 
 interface Trade {
@@ -111,7 +113,7 @@ export function OiTrap() {
             <tbody>
               {open.map((t) => (
                 <tr key={t.id}>
-                  <td className="font-medium">{t.symbol}</td>
+                  <td><Link className="font-medium text-emerald-600 hover:underline" href={chartHref(t.symbol)}>{t.symbol}</Link></td>
                   <td>{t.strike} {t.side} · {day(t.expiry)} · {t.qty} qty</td>
                   <td>{day(t.signalDate)} {t.signalSlot}</td>
                   <td>{rs(t.entry)}</td>
@@ -147,7 +149,7 @@ export function OiTrap() {
               {trades.map((t) => (
                 <tr key={t.id}>
                   <td>{day(t.signalDate)} {t.signalSlot}</td>
-                  <td className="font-medium">{t.symbol} <span className={`badge ${t.direction === "bull" ? "badge-green" : "badge-red"}`}>{t.direction === "bull" ? "up" : "down"}</span></td>
+                  <td><Link className="font-medium text-emerald-600 hover:underline" href={chartHref(t.symbol)}>{t.symbol}</Link> <span className={`badge ${t.direction === "bull" ? "badge-green" : "badge-red"}`}>{t.direction === "bull" ? "up" : "down"}</span></td>
                   <td>{t.level} · price {num(t.spot, 2)}</td>
                   <td>{t.levelOiPrev.toLocaleString("en-IN")} → {t.levelOiNow.toLocaleString("en-IN")} ({num((t.levelOiNow / t.levelOiPrev - 1) * 100, 0)}%)</td>
                   <td>{t.strike} {t.side} · {day(t.expiry)}</td>
@@ -175,7 +177,7 @@ export function OiTrap() {
               <tbody>
                 {data.watch.map((w) => (
                   <tr key={w.symbol}>
-                    <td className="font-medium">{w.symbol}</td>
+                    <td><Link className="font-medium text-emerald-600 hover:underline" href={chartHref(w.symbol)}>{w.symbol}</Link></td>
                     <td>{num(w.prevClose, 2)}</td>
                     <td className={w.watchCall ? "font-medium" : "text-slate-400"}>{w.call?.strike ?? "—"}</td>
                     <td className={w.watchCall ? "" : "text-slate-400"}>{w.call ? `${num(dist(w.prevClose, w.call.strike), 2)}%` : "—"}</td>

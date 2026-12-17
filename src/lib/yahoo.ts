@@ -24,8 +24,18 @@ interface ChartResponse {
   };
 }
 
-/** NSE symbol -> Yahoo ticker, e.g. "M&M" -> "M&M.NS"; index tickers like "^NSEI" pass through */
-export const toYahoo = (nseSymbol: string) => (nseSymbol.startsWith("^") ? nseSymbol : `${nseSymbol}.NS`);
+/** NSE F&O index names -> Yahoo tickers, so "NIFTY" or "BANKNIFTY" (OI scanner, OI trap) can be charted. */
+const INDEX_TICKERS: Record<string, string> = {
+  NIFTY: "^NSEI",
+  BANKNIFTY: "^NSEBANK",
+  FINNIFTY: "NIFTY_FIN_SERVICE.NS",
+  MIDCPNIFTY: "NIFTY_MID_SELECT.NS",
+  NIFTYNXT50: "^NSMIDCP",
+};
+
+/** NSE symbol -> Yahoo ticker, e.g. "M&M" -> "M&M.NS"; index tickers like "^NSEI" pass through, F&O index names are mapped */
+export const toYahoo = (nseSymbol: string) =>
+  INDEX_TICKERS[nseSymbol] ?? (nseSymbol.startsWith("^") ? nseSymbol : `${nseSymbol}.NS`);
 
 /** Unix ms of the latest price Yahoo had for each symbol at the last download (to show "prices as of"). */
 export const lastPriceTime = new Map<string, number>();

@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { EquityChart } from "./EquityChart";
 import { Stat } from "./OptionsPaper";
 import { useApi } from "./ui/useApi";
+import { chartHref, planQuery } from "@/lib/chart-link";
 import { money, num, pnlClass, type Currency } from "@/lib/format";
 import type { AccountView } from "@/lib/paper";
 import { openView, PAPER_ACCOUNTS, soldLegs, type StoredPaper } from "@/lib/paper-trading";
@@ -78,6 +80,7 @@ function Account({ a }: { a: AccountView }) {
   const px = (n: number | null) => (n == null ? "—" : money(n, cur, n < 10 ? 4 : 2));
   const q = (n: number) => num(n, a.market === "crypto" ? 4 : 0);
   const def = PAPER_ACCOUNTS.find((p) => p.id === a.id)!;
+  const chartQ = planQuery(def.plan);
   const open = a.rows.filter((r) => r.status === "open");
   const closed = a.rows.filter((r) => r.status === "closed").sort((x, y) => (y.exitDate ?? "").localeCompare(x.exitDate ?? ""));
   const crypto = a.market === "crypto";
@@ -116,7 +119,7 @@ function Account({ a }: { a: AccountView }) {
                   const stop = soldLegs(r.legs).at(-1)?.newStop;
                   return (
                     <tr key={r.id}>
-                      <td><span className="font-medium">{r.symbol}</span>{r.company !== r.symbol && <span className="ml-1 text-xs text-slate-400">{r.company}</span>}{missing(r)}</td>
+                      <td><Link className="font-medium text-emerald-600 hover:underline" href={chartHref(r.symbol, { query: chartQ, focus: r.entryDate })}>{r.symbol}</Link>{r.company !== r.symbol && <span className="ml-1 text-xs text-slate-400">{r.company}</span>}{missing(r)}</td>
                       {crypto && <td>{r.side === "short" ? "Short" : "Long"}</td>}
                       <td>{day(r.entryDate)}</td>
                       <td>{px(r.entryPrice)}</td>
@@ -150,7 +153,7 @@ function Account({ a }: { a: AccountView }) {
                   const risk = Math.abs(r.entryPrice - r.stopLoss) * r.qty;
                   return (
                     <tr key={r.id}>
-                      <td><span className="font-medium">{r.symbol}</span>{missing(r)}</td>
+                      <td><Link className="font-medium text-emerald-600 hover:underline" href={chartHref(r.symbol, { query: chartQ, focus: r.entryDate })}>{r.symbol}</Link>{missing(r)}</td>
                       {crypto && <td>{r.side === "short" ? "Short" : "Long"}</td>}
                       <td>{day(r.entryDate)}</td>
                       <td>{px(r.entryPrice)}</td>

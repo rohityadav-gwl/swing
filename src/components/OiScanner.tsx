@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { Stat } from "./OptionsPaper";
 import { Segmented } from "./ui/Segmented";
 import { useApi } from "./ui/useApi";
 import { nearness } from "@/engine/max-oi";
+import { chartHref } from "@/lib/chart-link";
 import { num } from "@/lib/format";
 import type { OiScan } from "@/lib/oi-scan";
 
@@ -108,7 +110,7 @@ export function OiScanner() {
                 <tbody>
                   {list.map((r) => (
                     <tr key={r.symbol}>
-                      <td className="font-medium">{r.symbol}{r.kind === "index" && <span className="badge badge-slate ml-1.5">index</span>}</td>
+                      <td><Link className="font-medium text-emerald-600 hover:underline" href={chartHref(r.symbol)}>{r.symbol}</Link>{r.kind === "index" && <span className="badge badge-slate ml-1.5">index</span>}</td>
                       <td>{day(r.expiry)}</td>
                       <td className="tabular-nums">{num(r.spot, 2)}</td>
                       <td className={r.nearCall ? "font-semibold text-rose-600" : ""}>{r.callStrike ?? "—"}</td>

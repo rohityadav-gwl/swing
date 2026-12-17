@@ -82,7 +82,7 @@ export function SignalsPanel({
           <ul className="mt-2 space-y-1 text-xs">
             {done.map((h) => (
               <li key={h.symbol + h.date} className="flex justify-between">
-                <span>{h.symbol} <span className="text-slate-400">{h.date}</span></span>
+                <span><Link className="text-emerald-600 hover:underline" href={`/chart/${encodeURIComponent(h.symbol)}?focus=${h.date}`}>{h.symbol}</Link> <span className="text-slate-400">{h.date}</span></span>
                 <span className={`badge ${h.status === "target hit" ? "badge-green" : "badge-red"}`}>{h.status}</span>
               </li>
             ))}
@@ -105,7 +105,7 @@ function SignalCard({ h, q, taken, onTake, crypto }: { h: ScanHit; q?: Quote; ta
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="font-semibold">{crypto ? h.company.split(" (")[0] : h.symbol}</span>
+            <Link className="font-semibold hover:text-emerald-600 hover:underline" href={`/chart/${encodeURIComponent(h.symbol)}?focus=${h.date}`}>{crypto ? h.company.split(" (")[0] : h.symbol}</Link>
             {crypto && <span className={`badge text-white ${short ? "bg-rose-600" : "bg-emerald-600"}`}>{short ? "▼ Short" : "▲ Long"}</span>}
             <span className={`badge ${h.barsAgo === 0 ? "badge-blue" : "badge-slate"}`}>{h.barsAgo === 0 ? "New" : `${h.barsAgo}d ago`}</span>
             {h.provisional && <span className="badge badge-amber" title="Today's candle isn't finished. Confirm the signal at about 3:20 PM before buying">Provisional</span>}
