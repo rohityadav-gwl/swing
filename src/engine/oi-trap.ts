@@ -11,8 +11,10 @@ import { optionCharges, type OptionSide } from "./options-momentum";
  *  - Watch: yesterday's close within ±2% of a level.
  *  - Window: from the 15th of the month until the day before this month's expiry (no new entry on expiry day).
  *  - Signal, checked on each 15-minute candle close (9:30 … 15:15):
- *      bull: yesterday's close <= Call level < price, and that strike's Call OI <= 80% of yesterday's → buy ATM CE
- *      bear: yesterday's close >= Put level > price, and that strike's Put OI <= 80% of yesterday's  → buy ATM PE
+ *      bull: yesterday's close <= Call level < price, and that strike's Call OI <= 80% of yesterday's → buy CE
+ *      bear: yesterday's close >= Put level > price, and that strike's Put OI <= 80% of yesterday's  → buy PE
+ *    The option is 1 strike OTM: the listed strike next to the ATM one, above it for a CE, below it for a PE
+ *    (user's choice, 17 Dec 2026: cheaper, more momentum; ATM until then). Live spreads there ≈ ATM's.
  *    One trade per stock, per side, per series. 1 lot.
  *  - Exits (no target): premium at or below 50% of the entry → out; at 3:25 PM of the 2nd trading day after the
  *    entry, premium not above the entry → out ("no momentum"); on expiry day at 3:15 PM → out.
@@ -40,6 +42,8 @@ export const OI_TRAP_RULES = {
   lastSlot: "15:30",
   /** A slot is processed only this many minutes after it closed (a later check skips it) */
   slotGraceMin: 10,
+  /** Strikes out of the money from the ATM strike (0 = ATM) */
+  otmSteps: 1,
   stopMult: 0.5,
   /** "No momentum" check: at this time on this trading day after the entry */
   noMomentumDays: 2,
@@ -119,6 +123,14 @@ export function atmStrike(strikes: number[], price: number): number | null {
     if (best == null || Math.abs(k - price) < Math.abs(best - price) - 1e-9 || (Math.abs(Math.abs(k - price) - Math.abs(best - price)) <= 1e-9 && k < best)) best = k;
   }
   return best;
+}
+
+/** The strike to buy: `steps` listed strikes out of the money from the ATM one (above for a CE, below for a PE). */
+export function entryStrike(strikes: number[], price: number, side: OptionSide, steps: number = OI_TRAP_RULES.otmSteps): number | null {
+  const atm = atmStrike(strikes, price);
+  if (atm == null) return null;
+  const sorted = [...new Set(strikes)].sort((a, b) => a - b);
+  return sorted[sorted.indexOf(atm) + (side === "CE" ? steps : -steps)] ?? null;
 }
 
 export interface Quote {

@@ -38,7 +38,7 @@ interface Data {
   dbEnabled: boolean;
   today: string;
   trades: Trade[];
-  rules: { watchPct: number; oiKeep: number; fromDay: number; stopMult: number; noMomentumDays: number; dayCloseAt: string; expiryExitAt: string };
+  rules: { watchPct: number; oiKeep: number; fromDay: number; otmSteps: number; stopMult: number; noMomentumDays: number; dayCloseAt: string; expiryExitAt: string };
   collection: {
     days: number; firstDate: string | null; todaySnapshots: number; lastSlot: string | null;
     archivedDays: number; archivedMb: number; inDatabaseDays: number;
@@ -81,8 +81,8 @@ export function OiTrap() {
         <h1 className="text-lg font-semibold">OI trap · F&amp;O stocks · data collection + paper trading</h1>
         <p className="text-sm text-slate-500">
           From the {rules.fromDay}th until the day before the monthly expiry, on every 15-minute candle close: a stock that closed yesterday within ±{rules.watchPct}% of
-          its max Call OI (or Put OI) strike crosses that strike, and the OI there has fallen {Math.round((1 - rules.oiKeep) * 100)}%+ since yesterday → buy the ATM CE
-          (or PE), 1 lot. Exits: premium down {Math.round((1 - rules.stopMult) * 100)}% · not above the entry at {rules.dayCloseAt} on the {rules.noMomentumDays}nd trading day ·
+          its max Call OI (or Put OI) strike crosses that strike, and the OI there has fallen {Math.round((1 - rules.oiKeep) * 100)}%+ since yesterday → buy the CE
+          (or PE) {rules.otmSteps ? `${rules.otmSteps} strike${rules.otmSteps > 1 ? "s" : ""} out of the money (from 17 Dec; ATM before)` : "at the money"}, 1 lot. Exits: premium down {Math.round((1 - rules.stopMult) * 100)}% · not above the entry at {rules.dayCloseAt} on the {rules.noMomentumDays}nd trading day ·
           expiry day {rules.expiryExitAt}. No target. Bought at the ask, sold at the bid, all charges. Paper only: no real orders.
         </p>
       </div>

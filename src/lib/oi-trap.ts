@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { appState, oiSnapshot, oiTrap } from "@/db/schema";
 import { nearestExpiry } from "@/engine/max-oi";
 import {
-  atmStrike, buyFill, currentSlot, exitReason, hhmm, inWindow, isSignal, OI_TRAP_RULES, prunableDays, sellFill, sideOf, trapBase, trapPnl,
+  buyFill, entryStrike, currentSlot, exitReason, hhmm, inWindow, isSignal, OI_TRAP_RULES, prunableDays, sellFill, sideOf, trapBase, trapPnl,
   type TrapBase, type TrapDirection,
 } from "@/engine/oi-trap";
 import { addDays, istNow, mapLimit } from "./candles";
@@ -166,7 +166,7 @@ export async function oiTrapTick(opts: { now?: { date: string; minutes: number }
           const lvl = dir === "bull" ? b.call : b.put;
           const side = sideOf(dir);
           if (!lvl || !isSignal(dir, b, c.spot, legOf(c, lvl.strike, side)?.oi ?? null)) continue;
-          const k = atmStrike(c.strikes.filter((s) => (s[side]?.ltp ?? 0) > 0 || (s[side]?.ask ?? 0) > 0).map((s) => s.strike), c.spot);
+          const k = entryStrike(c.strikes.filter((s) => (s[side]?.ltp ?? 0) > 0 || (s[side]?.ask ?? 0) > 0).map((s) => s.strike), c.spot, side);
           const q = k == null ? null : legOf(c, k, side);
           const fill = buyFill(q);
           if (k == null || fill == null || !b.lot) continue;

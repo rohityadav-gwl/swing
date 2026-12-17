@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { atmStrike, buyFill, currentSlot, exitReason, inWindow, isSignal, prunableDays, SLOTS, sellFill, trapBase, trapPnl } from "./oi-trap";
+import { atmStrike, buyFill, entryStrike, currentSlot, exitReason, inWindow, isSignal, prunableDays, SLOTS, sellFill, trapBase, trapPnl } from "./oi-trap";
 
 const chain = [
   { strike: 980, ceOi: 100, peOi: 900 },
@@ -57,6 +57,13 @@ describe("OI trap rules", () => {
     expect(atmStrike([980, 1000, 1020], 1009.9)).toBe(1000);
     expect(atmStrike([980, 1000, 1020], 1010)).toBe(1000); // tie: lower
     expect(atmStrike([], 1000)).toBeNull();
+  });
+
+  it("buys 1 strike out of the money: above ATM for a CE, below for a PE", () => {
+    expect(entryStrike([1020, 980, 1000], 1004, "CE")).toBe(1020);
+    expect(entryStrike([980, 1000, 1020], 1004, "PE")).toBe(980);
+    expect(entryStrike([980, 1000, 1020], 1004, "CE", 0)).toBe(1000);
+    expect(entryStrike([980, 1000, 1020], 1018, "CE")).toBeNull(); // no strike above the ATM one
   });
 
   it("buys at the ask and sells at the bid", () => {
