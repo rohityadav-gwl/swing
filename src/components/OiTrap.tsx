@@ -54,7 +54,7 @@ interface Data {
 const rs = (n: number | null | undefined) => (n == null ? "—" : inr(n, 2));
 const day = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" }) : "—");
 const dist = (price: number, k: number) => ((price - k) / k) * 100;
-const REASON = { stop: "50% stop", trail: "Trailing (25% off high)", time: "Day 3", expiry: "Expiry day", "no-momentum": "No momentum (day 2)" } as const;
+const REASON = { stop: "50% stop", trail: "Trailing (35% off high)", time: "Day 3", expiry: "Expiry day", "no-momentum": "No momentum (day 2)" } as const;
 /** Gross P&L of an open trade at the last traded price. */
 const openGross = (t: Trade) => (t.lastPrice == null ? null : (t.lastPrice - t.entry) * t.qty);
 /** Net P&L of an open trade if sold at the last traded price, after all charges. */

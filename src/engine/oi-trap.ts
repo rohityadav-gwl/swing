@@ -18,7 +18,7 @@ import { optionCharges, type OptionSide } from "./options-momentum";
  *    until then 1 OTM from 17 Dec, ATM before). 1 lot.
  *    One open trade per stock and side. After an exit, a new entry needs a fresh signal on a later day.
  *  - Exits (no target): premium at or below 50% of the entry → out; once the premium has reached +50%, a fall of
- *    25% from its highest → out (trailing); at 3:25 PM of the 3rd trading day after the entry → out, profit or
+ *    35% from its highest → out (trailing; 25% until 18 Dec evening); at 3:25 PM of the 3rd trading day after the entry → out, profit or
  *    loss; on expiry day at 3:15 PM → out. (Until 18 Dec: "no momentum by day 2" instead of trailing / day 3.)
  *  - Paper fills: buy at the ask, sell at the bid (the last price ± 0.5% when NSE shows no bid / ask).
  *
@@ -53,10 +53,12 @@ export const OI_TRAP_RULES = {
   stopMult: 0.5,
   /** Trailing exit: armed once the premium reaches entry × trailFrom; out when it falls to peak × trailKeep */
   trailFrom: 1.5,
-  trailKeep: 0.75,
+  trailKeep: 0.65,
   /** Time exit: at dayCloseAt on this trading day after the entry, profit or loss */
   holdDays: 3,
   dayCloseAt: "15:25",
+  /** No exit checks after this time (every exit happens by 3:25 PM) */
+  lastExitAt: "15:25",
   expiryExitAt: "15:15",
   /** Paper slippage when NSE shows no bid / ask, % of the last price */
   fallbackSlippagePct: 0.5,

@@ -87,15 +87,16 @@ describe("OI trap rules", () => {
     expect(sellFill({ ltp: 10, bid: 0, ask: 0 })).toBe(9.95);
   });
 
-  it("exits: 50% stop, 25% off the high after +50%, day 3 at 3:25 PM, expiry day 3:15 PM; no target", () => {
+  it("exits: 50% stop, 35% off the high after +50%, day 3 at 3:25 PM, expiry day 3:15 PM; no target", () => {
     const at = (date: string, time: string, price: number, daysHeld: number, peak = 20) =>
       exitReason({ entry: 20, expiry: "2026-12-29", peak: Math.max(peak, price) }, { date, time, price, daysHeld });
     expect(at("2026-12-21", "10:00", 10, 0)).toBe("stop");
     expect(at("2026-12-21", "10:00", 10.05, 0)).toBeNull();
-    expect(at("2026-12-21", "10:00", 22.4, 0, 29.9)).toBeNull(); // peak below +50%: no trailing yet
-    expect(at("2026-12-21", "10:00", 22.5, 0, 30)).toBe("trail"); // +50% reached, 25% off 30
-    expect(at("2026-12-21", "10:00", 22.55, 0, 30)).toBeNull();
-    expect(at("2026-12-21", "10:00", 75, 0, 100)).toBe("trail"); // still +275%, but 25% off the high
+    expect(at("2026-12-21", "10:00", 19.4, 0, 29.9)).toBeNull(); // peak below +50%: no trailing yet
+    expect(at("2026-12-21", "10:00", 19.5, 0, 30)).toBe("trail"); // +50% reached, 35% off 30
+    expect(at("2026-12-21", "10:00", 19.55, 0, 30)).toBeNull();
+    expect(at("2026-12-21", "10:00", 75, 0, 100)).toBeNull(); // 25% off the high: holds now
+    expect(at("2026-12-21", "10:00", 65, 0, 100)).toBe("trail"); // still +225%, but 35% off the high
     expect(at("2026-12-21", "10:00", 500, 0)).toBeNull(); // no target
     expect(at("2026-12-23", "15:25", 19, 2)).toBeNull(); // the old day-2 check is gone
     expect(at("2026-12-24", "15:24", 19, 3)).toBeNull();

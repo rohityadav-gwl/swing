@@ -20,7 +20,7 @@ import { sendTelegram } from "./telegram";
  * minute checks as the NIFTY paper trades (api/cron/options). Each check:
  *  1. at each 15-minute candle close (9:30 … 15:30, within 10 minutes), saves every F&O stock's option chain
  *     (oi_snapshot) and, in the 15th → expiry window, opens paper trades on signals,
- *  2. checks open trades against the exits (50% stop, 25% trailing after +50%, day 3 at 3:25 PM, expiry day 3:15 PM).
+ *  2. checks open trades against the exits (50% stop, 35% trailing after +50%, day 3 at 3:25 PM, expiry day 3:15 PM).
  * The day's levels come from yesterday's bhavcopy, kept in app_state for the day.
  */
 
@@ -193,8 +193,8 @@ export async function oiTrapTick(opts: { now?: { date: string; minutes: number }
     }
   }
 
-  // 2. Open trades: exits.
-  if (open.length) {
+  // 2. Open trades: exits, up to 3:25 PM only (user's rule; NSE also prints prices after the 3:30 PM close).
+  if (open.length && time <= R.lastExitAt) {
     const since = open.reduce((m, r) => (r.signalDate < m ? r.signalDate : m), now.date);
     const days = await db.selectDistinct({ date: oiSnapshot.date }).from(oiSnapshot).where(and(gt(oiSnapshot.date, since), lte(oiSnapshot.date, now.date)));
     const tradingDays = days.map((d) => d.date);
@@ -239,7 +239,7 @@ export async function oiTrapTick(opts: { now?: { date: string; minutes: number }
 }
 
 const REASON = {
-  stop: "50% stop loss", trail: "25% fall from the highest (after +50%)", time: "3rd trading day 3:25 PM",
+  stop: "50% stop loss", trail: "35% fall from the highest (after +50%)", time: "3rd trading day 3:25 PM",
   expiry: "expiry day 3:15 PM", "no-momentum": "no momentum by day 2",
 } as const;
 
