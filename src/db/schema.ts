@@ -11,6 +11,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 /** Daily OHLCV cache (one row per NSE symbol per trading day). */
 export const candles = pgTable(
@@ -214,7 +215,7 @@ export const oiSnapshot = pgTable(
 
 /**
  * OI trap momentum paper trades on F&O stocks (src/engine/oi-trap.ts): one per stock, side and series.
- * status: open | closed. exitReason: stop | no-momentum | expiry
+ * status: open | closed. exitReason: stop | trail | time | expiry (no-momentum: the old day-2 rule, before 18 Dec 2026)
  */
 export const oiTrap = pgTable(
   "oi_trap",
@@ -251,7 +252,8 @@ export const oiTrap = pgTable(
     pnl: doublePrecision("pnl"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("uq_oi_trap_series").on(t.symbol, t.side, t.expiry), index("idx_oi_trap_status").on(t.status)],
+  // One open trade per stock and side; after an exit a fresh signal on a later day may open another.
+  (t) => [uniqueIndex("uq_oi_trap_open").on(t.symbol, t.side).where(sql`${t.status} = 'open'`), index("idx_oi_trap_status").on(t.status)],
 );
 
 /** Small key → JSON store for app bookkeeping (e.g. when each scheduler last called). */

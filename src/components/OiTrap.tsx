@@ -33,7 +33,7 @@ interface Trade {
   exitDate: string | null;
   exitTime: string | null;
   exitPrice: number | null;
-  exitReason: "stop" | "no-momentum" | "expiry" | null;
+  exitReason: "stop" | "trail" | "time" | "expiry" | "no-momentum" | null;
   pnl: number | null;
 }
 interface Level { strike: number; oi: number }
@@ -42,7 +42,7 @@ interface Data {
   dbEnabled: boolean;
   today: string;
   trades: Trade[];
-  rules: { watchPct: number; oiKeep: number; fromDay: number; otmSteps: number; stopMult: number; noMomentumDays: number; dayCloseAt: string; expiryExitAt: string };
+  rules: { watchPct: number; oiKeep: number; fromDay: number; otmSteps: number; maxLotCost: number; stopMult: number; trailFrom: number; trailKeep: number; holdDays: number; dayCloseAt: string; expiryExitAt: string };
   collection: {
     days: number; firstDate: string | null; todaySnapshots: number; lastSlot: string | null;
     archivedDays: number; archivedMb: number; inDatabaseDays: number;
@@ -54,7 +54,7 @@ interface Data {
 const rs = (n: number | null | undefined) => (n == null ? "—" : inr(n, 2));
 const day = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" }) : "—");
 const dist = (price: number, k: number) => ((price - k) / k) * 100;
-const REASON = { stop: "50% stop", "no-momentum": "No momentum (day 2)", expiry: "Expiry day" } as const;
+const REASON = { stop: "50% stop", trail: "Trailing (25% off high)", time: "Day 3", expiry: "Expiry day", "no-momentum": "No momentum (day 2)" } as const;
 /** Gross P&L of an open trade at the last traded price. */
 const openGross = (t: Trade) => (t.lastPrice == null ? null : (t.lastPrice - t.entry) * t.qty);
 /** Net P&L of an open trade if sold at the last traded price, after all charges. */
@@ -149,8 +149,9 @@ export function OiTrap() {
         <p className="text-sm text-slate-500">
           From the {rules.fromDay}th until the day before the monthly expiry, on every 15-minute candle close: a stock that closed yesterday within ±{rules.watchPct}% of
           its max Call OI (or Put OI) strike crosses that strike, and the OI there has fallen {Math.round((1 - rules.oiKeep) * 100)}%+ since yesterday → buy the CE
-          (or PE) {rules.otmSteps ? `${rules.otmSteps} strike${rules.otmSteps > 1 ? "s" : ""} out of the money (from 17 Dec; ATM before)` : "at the money"}, 1 lot. Exits: premium down {Math.round((1 - rules.stopMult) * 100)}% · not above the entry at {rules.dayCloseAt} on the {rules.noMomentumDays}nd trading day ·
-          expiry day {rules.expiryExitAt}. No target. Bought at the ask, sold at the bid, all charges. Paper only: no real orders.
+          (or PE) at least {rules.otmSteps} strike out of the money, further out until 1 lot costs at most {inr(rules.maxLotCost)}. One open trade per stock and side; after an exit,
+          a fresh signal on a later day. Exits: premium down {Math.round((1 - rules.stopMult) * 100)}% · after +{Math.round((rules.trailFrom - 1) * 100)}%, a {Math.round((1 - rules.trailKeep) * 100)}% fall from the highest ·
+          {rules.dayCloseAt} on the {rules.holdDays}rd trading day, profit or loss · expiry day {rules.expiryExitAt}. No target. Rules from 18 Dec 2026 (trades since 15 Dec replayed on them). Bought at the ask, sold at the bid, all charges. Paper only: no real orders.
         </p>
       </div>
 

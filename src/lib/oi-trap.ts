@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { appState, oiSnapshot, oiTrap } from "@/db/schema";
 import { nearestExpiry } from "@/engine/max-oi";
 import {
-  buyFill, entryStrike, currentSlot, exitReason, hhmm, inWindow, isSignal, OI_TRAP_RULES, prunableDays, sellFill, sideOf, trapBase, trapPnl,
+  buyFill, currentSlot, pickStrike, exitReason, hhmm, inWindow, isSignal, OI_TRAP_RULES, prunableDays, sellFill, sideOf, trapBase, trapPnl,
   type TrapBase, type TrapDirection,
 } from "@/engine/oi-trap";
 import { addDays, istNow, mapLimit } from "./candles";
@@ -20,7 +20,7 @@ import { sendTelegram } from "./telegram";
  * minute checks as the NIFTY paper trades (api/cron/options). Each check:
  *  1. at each 15-minute candle close (9:30 … 15:30, within 10 minutes), saves every F&O stock's option chain
  *     (oi_snapshot) and, in the 15th → expiry window, opens paper trades on signals,
- *  2. checks open trades against the exits (50% stop, no momentum by day 2, expiry day 3:15 PM).
+ *  2. checks open trades against the exits (50% stop, 25% trailing after +50%, day 3 at 3:25 PM, expiry day 3:15 PM).
  * The day's levels come from yesterday's bhavcopy, kept in app_state for the day.
  */
 
@@ -159,17 +159,21 @@ export async function oiTrapTick(opts: { now?: { date: string; minutes: number }
     await setState(SLOT_KEY, { date: now.date, slot });
 
     if (inWindow(now.date, base.expiry) && slot <= R.lastEntrySlot) {
+      // A stock + side that closed a trade today waits for a fresh signal on a later day (one open trade each: index).
+      const closedToday = new Set(
+        (await db.select({ symbol: oiTrap.symbol, side: oiTrap.side }).from(oiTrap).where(eq(oiTrap.exitDate, now.date))).map((r) => `${r.symbol} ${r.side}`),
+      );
       for (const [sym, b] of Object.entries(base.stocks)) {
         const c = chains.get(sym);
         if (!c || !(b.watchCall || b.watchPut)) continue;
         for (const dir of ["bull", "bear"] as TrapDirection[]) {
           const lvl = dir === "bull" ? b.call : b.put;
           const side = sideOf(dir);
-          if (!lvl || !isSignal(dir, b, c.spot, legOf(c, lvl.strike, side)?.oi ?? null)) continue;
-          const k = entryStrike(c.strikes.filter((s) => (s[side]?.ltp ?? 0) > 0 || (s[side]?.ask ?? 0) > 0).map((s) => s.strike), c.spot, side);
-          const q = k == null ? null : legOf(c, k, side);
-          const fill = buyFill(q);
-          if (k == null || fill == null || !b.lot) continue;
+          if (closedToday.has(`${sym} ${side}`) || !lvl || !isSignal(dir, b, c.spot, legOf(c, lvl.strike, side)?.oi ?? null)) continue;
+          const fills = new Map(c.strikes.filter((s) => (s[side]?.ltp ?? 0) > 0 || (s[side]?.ask ?? 0) > 0).map((s) => [s.strike, buyFill(s[side])] as const));
+          const pick = pickStrike(fills, c.spot, side, b.lot);
+          if (!pick) continue;
+          const k = pick.strike, fill = pick.fill, q = legOf(c, k, side);
           const inserted = await db.insert(oiTrap).values({
             symbol: sym, direction: dir, side, expiry: base.expiry, prevClose: b.prevClose, level: lvl.strike, levelOiPrev: lvl.oi,
             levelOiNow: legOf(c, lvl.strike, side)!.oi, signalDate: now.date, signalSlot: slot, spot: c.spot, strike: k, qty: b.lot,
@@ -182,7 +186,7 @@ export async function oiTrapTick(opts: { now?: { date: string; minutes: number }
             `🪤 <b>OI trap · ${sym}</b> (paper) · ${slot} candle closed at ${rs(c.spot)} ${dir === "bull" ? "above the max Call OI" : "below the max Put OI"} strike ${lvl.strike}`,
             `  ${side} OI at ${lvl.strike} down ${drop}% since yesterday (${lvl.oi.toLocaleString("en-IN")} → ${legOf(c, lvl.strike, side)!.oi.toLocaleString("en-IN")} contracts).`,
             `  BUY <b>${sym} ${k} ${side}</b> ${fmtDay(base.expiry)} at ${rs(fill)} × ${b.lot} = ${money(fill * b.lot, "INR")}.`,
-            `  Stop ${rs(fill * R.stopMult)}. Out at 3:25 PM on the 2nd trading day if not above ${rs(fill)}. No target; out by 3:15 PM on expiry day.`,
+            `  Stop ${rs(fill * R.stopMult)}. Above ${rs(fill * R.trailFrom)}, out on a ${Math.round((1 - R.trailKeep) * 100)}% fall from the highest. Out at 3:25 PM on the ${R.holdDays}rd trading day, profit or loss. No target; out by 3:15 PM on expiry day.`,
           ].join("\n"));
         }
       }
@@ -204,7 +208,7 @@ export async function oiTrapTick(opts: { now?: { date: string; minutes: number }
         // Trading days after the entry day up to today (today counts: NSE's data is from today, so the market is open).
         const daysHeld = tradingDays.filter((d) => d > r.signalDate && d < now.date).length + (now.date > r.signalDate ? 1 : 0);
         const peak = Math.max(r.peak ?? 0, q.ltp);
-        const reason = exitReason({ entry: r.entry, expiry: r.expiry }, { date: now.date, time, price: q.ltp, daysHeld });
+        const reason = exitReason({ entry: r.entry, expiry: r.expiry, peak }, { date: now.date, time, price: q.ltp, daysHeld });
         if (!reason) {
           await db.update(oiTrap).set({ lastPrice: q.ltp, lastCheck: new Date(), peak, ...(peak > (r.peak ?? 0) && { peakDate: now.date }) }).where(eq(oiTrap.id, r.id));
           continue;
@@ -234,7 +238,10 @@ export async function oiTrapTick(opts: { now?: { date: string; minutes: number }
   return { ok: !error, actions, error };
 }
 
-const REASON = { stop: "50% stop loss", "no-momentum": "no momentum by day 2", expiry: "expiry day 3:15 PM" } as const;
+const REASON = {
+  stop: "50% stop loss", trail: "25% fall from the highest (after +50%)", time: "3rd trading day 3:25 PM",
+  expiry: "expiry day 3:15 PM", "no-momentum": "no momentum by day 2",
+} as const;
 
 function closeLine(r: Row, exit: number, pnl: number, reason: keyof typeof REASON, peak: number) {
   return [

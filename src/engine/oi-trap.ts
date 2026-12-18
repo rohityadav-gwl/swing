@@ -13,11 +13,12 @@ import { optionCharges, type OptionSide } from "./options-momentum";
  *  - Signal, checked on each 15-minute candle close (9:30 … 15:15):
  *      bull: yesterday's close <= Call level < price, and that strike's Call OI <= 80% of yesterday's → buy CE
  *      bear: yesterday's close >= Put level > price, and that strike's Put OI <= 80% of yesterday's  → buy PE
- *    The option is 1 strike OTM: the listed strike next to the ATM one, above it for a CE, below it for a PE
- *    (user's choice, 17 Dec 2026: cheaper, more momentum; ATM until then). Live spreads there ≈ ATM's.
- *    One trade per stock, per side, per series. 1 lot.
- *  - Exits (no target): premium at or below 50% of the entry → out; at 3:25 PM of the 2nd trading day after the
- *    entry, premium not above the entry → out ("no momentum"); on expiry day at 3:15 PM → out.
+ *    The option: at least 1 strike OTM (above the ATM one for a CE, below for a PE), and further out until 1 lot
+ *    (ask × lot) costs at most ₹11,000 (user's rules, 18 Dec 2026; until then 1 OTM from 17 Dec, ATM before). 1 lot.
+ *    One open trade per stock and side. After an exit, a new entry needs a fresh signal on a later day.
+ *  - Exits (no target): premium at or below 50% of the entry → out; once the premium has reached +50%, a fall of
+ *    25% from its highest → out (trailing); at 3:25 PM of the 3rd trading day after the entry → out, profit or
+ *    loss; on expiry day at 3:15 PM → out. (Until 18 Dec: "no momentum by day 2" instead of trailing / day 3.)
  *  - Paper fills: buy at the ask, sell at the bid (the last price ± 0.5% when NSE shows no bid / ask).
  *
  * Research (daily bhavcopies 2020–2026, close-of-day version): about break-even overall; PE side positive and
@@ -42,11 +43,16 @@ export const OI_TRAP_RULES = {
   lastSlot: "15:30",
   /** A slot is processed only this many minutes after it closed (a later check skips it) */
   slotGraceMin: 10,
-  /** Strikes out of the money from the ATM strike (0 = ATM) */
+  /** Strikes out of the money from the ATM strike, at least (0 = ATM) */
   otmSteps: 1,
+  /** …and further out until 1 lot (ask × lot size) costs at most this, ₹ */
+  maxLotCost: 11000,
   stopMult: 0.5,
-  /** "No momentum" check: at this time on this trading day after the entry */
-  noMomentumDays: 2,
+  /** Trailing exit: armed once the premium reaches entry × trailFrom; out when it falls to peak × trailKeep */
+  trailFrom: 1.5,
+  trailKeep: 0.75,
+  /** Time exit: at dayCloseAt on this trading day after the entry, profit or loss */
+  holdDays: 3,
   dayCloseAt: "15:25",
   expiryExitAt: "15:15",
   /** Paper slippage when NSE shows no bid / ask, % of the last price */
@@ -133,6 +139,25 @@ export function entryStrike(strikes: number[], price: number, side: OptionSide, 
   return sorted[sorted.indexOf(atm) + (side === "CE" ? steps : -steps)] ?? null;
 }
 
+/**
+ * The strike to buy: from `rules.otmSteps` strikes out of the money outwards, the first whose lot (fill × lot)
+ * costs at most `rules.maxLotCost`. `fills` maps each listed strike to its paper buy price (null: no price).
+ */
+export function pickStrike(
+  fills: Map<number, number | null>, price: number, side: OptionSide, lot: number, rules: OiTrapRules = OI_TRAP_RULES,
+): { strike: number; fill: number; steps: number } | null {
+  const sorted = [...fills.keys()].sort((a, b) => a - b);
+  const atm = atmStrike(sorted, price);
+  if (atm == null || lot <= 0) return null;
+  const i = sorted.indexOf(atm), dir = side === "CE" ? 1 : -1;
+  for (let steps = rules.otmSteps; ; steps++) {
+    const strike = sorted[i + dir * steps];
+    if (strike == null) return null;
+    const fill = fills.get(strike);
+    if (fill != null && fill * lot <= rules.maxLotCost) return { strike, fill, steps };
+  }
+}
+
 export interface Quote {
   ltp: number;
   bid: number;
@@ -150,21 +175,23 @@ export function sellFill(q: Quote, rules: OiTrapRules = OI_TRAP_RULES): number {
   return paise(Math.max(0, q.ltp * (1 - rules.fallbackSlippagePct / 100)));
 }
 
-export type TrapExit = "stop" | "no-momentum" | "expiry";
+/** "no-momentum" only on trades closed before 18 Dec 2026 (the old day-2 rule). */
+export type TrapExit = "stop" | "trail" | "time" | "expiry" | "no-momentum";
 
 /**
- * Should an open trade close at this check? `price` is the option's last price now, `daysHeld` the number of
- * trading days since the entry day (entry day = 0). The "no momentum" check is made on that one day only, as in the
- * research: a trade that is up at day 2's 3:25 PM runs on (stop loss and the expiry exit still apply).
+ * Should an open trade close at this check? `price` is the option's last price now, `peak` the highest last price
+ * seen since the entry (this check included), `daysHeld` the number of trading days since the entry day
+ * (entry day = 0). A trade past its 3rd day (a missed check) goes at once.
  */
 export function exitReason(
-  t: { entry: number; expiry: string },
+  t: { entry: number; expiry: string; peak: number },
   now: { date: string; time: string; price: number; daysHeld: number },
   rules: OiTrapRules = OI_TRAP_RULES,
 ): TrapExit | null {
   if (now.price > 0 && now.price <= t.entry * rules.stopMult) return "stop";
+  if (now.price > 0 && t.peak >= t.entry * rules.trailFrom && now.price <= t.peak * rules.trailKeep) return "trail";
   if (now.date >= t.expiry && now.time >= rules.expiryExitAt) return "expiry";
-  if (now.daysHeld === rules.noMomentumDays && now.time >= rules.dayCloseAt && now.price <= t.entry) return "no-momentum";
+  if (now.daysHeld > rules.holdDays || (now.daysHeld === rules.holdDays && now.time >= rules.dayCloseAt)) return "time";
   return null;
 }
 

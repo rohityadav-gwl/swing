@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { atmStrike, buyFill, entryStrike, currentSlot, exitReason, inWindow, isSignal, prunableDays, SLOTS, sellFill, trapBase, trapPnl } from "./oi-trap";
+import { atmStrike, buyFill, entryStrike, pickStrike, currentSlot, exitReason, inWindow, isSignal, prunableDays, SLOTS, sellFill, trapBase, trapPnl } from "./oi-trap";
 
 const chain = [
   { strike: 980, ceOi: 100, peOi: 900 },
@@ -66,6 +66,18 @@ describe("OI trap rules", () => {
     expect(entryStrike([980, 1000, 1020], 1018, "CE")).toBeNull(); // no strike above the ATM one
   });
 
+  it("buys at least 1 strike OTM, further out until 1 lot costs at most ₹11,000", () => {
+    const fills = new Map<number, number | null>([[960, 30], [980, 20], [1000, 14], [1020, 9], [1040, 6], [1060, null], [1080, 2]]);
+    expect(pickStrike(fills, 1004, "CE", 500)).toEqual({ strike: 1020, fill: 9, steps: 1 }); // ₹4,500, still not ATM
+    expect(pickStrike(fills, 1004, "CE", 1500)).toEqual({ strike: 1040, fill: 6, steps: 2 }); // 1020 = ₹13,500
+    expect(pickStrike(fills, 1004, "CE", 5000)).toEqual({ strike: 1080, fill: 2, steps: 4 }); // skips 1060 (no price)
+    expect(pickStrike(fills, 1004, "PE", 500)).toEqual({ strike: 980, fill: 20, steps: 1 }); // exactly ₹10,000
+    expect(pickStrike(fills, 1004, "PE", 600)).toBeNull(); // 980 = ₹12,000, 960 = ₹18,000, nothing below
+    expect(pickStrike(fills, 1004, "CE", 6000)).toBeNull(); // 1080 = ₹12,000
+    expect(pickStrike(new Map([[1000, 5], [1020, 5.5]]), 1004, "CE", 2000)).toEqual({ strike: 1020, fill: 5.5, steps: 1 }); // ₹11,000 is allowed
+    expect(pickStrike(fills, 1004, "CE", 0)).toBeNull();
+  });
+
   it("buys at the ask and sells at the bid", () => {
     expect(buyFill({ ltp: 10, bid: 9.8, ask: 10.2 })).toBe(10.2);
     expect(buyFill({ ltp: 10, bid: 0, ask: 0 })).toBe(10.05);
@@ -74,19 +86,23 @@ describe("OI trap rules", () => {
     expect(sellFill({ ltp: 10, bid: 0, ask: 0 })).toBe(9.95);
   });
 
-  it("exits: 50% stop, no momentum by day 2's 3:25 PM, expiry day 3:15 PM; no target", () => {
-    const t = { entry: 20, expiry: "2026-12-29" };
-    const at = (date: string, time: string, price: number, daysHeld: number) => exitReason(t, { date, time, price, daysHeld });
+  it("exits: 50% stop, 25% off the high after +50%, day 3 at 3:25 PM, expiry day 3:15 PM; no target", () => {
+    const at = (date: string, time: string, price: number, daysHeld: number, peak = 20) =>
+      exitReason({ entry: 20, expiry: "2026-12-29", peak: Math.max(peak, price) }, { date, time, price, daysHeld });
     expect(at("2026-12-21", "10:00", 10, 0)).toBe("stop");
     expect(at("2026-12-21", "10:00", 10.05, 0)).toBeNull();
-    expect(at("2026-12-22", "15:25", 19, 1)).toBeNull(); // day 1: wait
-    expect(at("2026-12-23", "15:24", 19, 2)).toBeNull();
-    expect(at("2026-12-23", "15:25", 20, 2)).toBe("no-momentum");
-    expect(at("2026-12-23", "15:25", 20.05, 2)).toBeNull(); // momentum came: hold
-    expect(at("2026-12-24", "15:25", 19, 3)).toBeNull(); // checked on day 2 only
-    expect(at("2026-12-24", "15:25", 500, 3)).toBeNull(); // no target
-    expect(at("2026-12-29", "15:14", 25, 5)).toBeNull();
-    expect(at("2026-12-29", "15:15", 25, 5)).toBe("expiry");
+    expect(at("2026-12-21", "10:00", 22.4, 0, 29.9)).toBeNull(); // peak below +50%: no trailing yet
+    expect(at("2026-12-21", "10:00", 22.5, 0, 30)).toBe("trail"); // +50% reached, 25% off 30
+    expect(at("2026-12-21", "10:00", 22.55, 0, 30)).toBeNull();
+    expect(at("2026-12-21", "10:00", 75, 0, 100)).toBe("trail"); // still +275%, but 25% off the high
+    expect(at("2026-12-21", "10:00", 500, 0)).toBeNull(); // no target
+    expect(at("2026-12-23", "15:25", 19, 2)).toBeNull(); // the old day-2 check is gone
+    expect(at("2026-12-24", "15:24", 19, 3)).toBeNull();
+    expect(at("2026-12-24", "15:25", 19, 3)).toBe("time"); // day 3: out, loss…
+    expect(at("2026-12-24", "15:25", 26, 3)).toBe("time"); // …or profit
+    expect(at("2026-12-28", "09:20", 26, 4)).toBe("time"); // missed day 3's check: out at once
+    expect(at("2026-12-29", "15:14", 25, 2)).toBeNull();
+    expect(at("2026-12-29", "15:15", 25, 2)).toBe("expiry");
   });
 
   it("P&L after charges", () => {
