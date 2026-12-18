@@ -42,7 +42,7 @@ interface Data {
   dbEnabled: boolean;
   today: string;
   trades: Trade[];
-  rules: { watchPct: number; oiKeep: number; fromDay: number; otmSteps: number; maxLotCost: number; stopMult: number; trailFrom: number; trailKeep: number; holdDays: number; dayCloseAt: string; expiryExitAt: string };
+  rules: { watchPct: number; oiKeep: number; fromDay: number; otmSteps: number; maxLotCost: number; maxOtmSteps: number; stopMult: number; trailFrom: number; trailKeep: number; holdDays: number; dayCloseAt: string; expiryExitAt: string };
   collection: {
     days: number; firstDate: string | null; todaySnapshots: number; lastSlot: string | null;
     archivedDays: number; archivedMb: number; inDatabaseDays: number;
@@ -149,7 +149,7 @@ export function OiTrap() {
         <p className="text-sm text-slate-500">
           From the {rules.fromDay}th until the day before the monthly expiry, on every 15-minute candle close: a stock that closed yesterday within ±{rules.watchPct}% of
           its max Call OI (or Put OI) strike crosses that strike, and the OI there has fallen {Math.round((1 - rules.oiKeep) * 100)}%+ since yesterday → buy the CE
-          (or PE) at least {rules.otmSteps} strike out of the money, further out until 1 lot costs at most {inr(rules.maxLotCost)}. One open trade per stock and side; after an exit,
+          (or PE) at least {rules.otmSteps} strike out of the money, further out until 1 lot costs at most {inr(rules.maxLotCost)}, but no further than {rules.maxOtmSteps} OTM (else no trade). One open trade per stock and side; after an exit,
           a fresh signal on a later day. Exits: premium down {Math.round((1 - rules.stopMult) * 100)}% · after +{Math.round((rules.trailFrom - 1) * 100)}%, a {Math.round((1 - rules.trailKeep) * 100)}% fall from the highest ·
           {rules.dayCloseAt} on the {rules.holdDays}rd trading day, profit or loss · expiry day {rules.expiryExitAt}. No target. Rules from 18 Dec 2026 (trades since 15 Dec replayed on them). Bought at the ask, sold at the bid, all charges. Paper only: no real orders.
         </p>

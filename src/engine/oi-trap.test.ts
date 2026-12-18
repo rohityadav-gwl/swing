@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { atmStrike, buyFill, entryStrike, pickStrike, currentSlot, exitReason, inWindow, isSignal, prunableDays, SLOTS, sellFill, trapBase, trapPnl } from "./oi-trap";
+import { atmStrike, buyFill, entryStrike, OI_TRAP_RULES, pickStrike, currentSlot, exitReason, inWindow, isSignal, prunableDays, SLOTS, sellFill, trapBase, trapPnl } from "./oi-trap";
 
 const chain = [
   { strike: 980, ceOi: 100, peOi: 900 },
@@ -66,11 +66,12 @@ describe("OI trap rules", () => {
     expect(entryStrike([980, 1000, 1020], 1018, "CE")).toBeNull(); // no strike above the ATM one
   });
 
-  it("buys at least 1 strike OTM, further out until 1 lot costs at most ₹11,000", () => {
+  it("buys at least 1 strike OTM, further out until 1 lot costs at most ₹11,000, at most 3 OTM", () => {
     const fills = new Map<number, number | null>([[960, 30], [980, 20], [1000, 14], [1020, 9], [1040, 6], [1060, null], [1080, 2]]);
     expect(pickStrike(fills, 1004, "CE", 500)).toEqual({ strike: 1020, fill: 9, steps: 1 }); // ₹4,500, still not ATM
     expect(pickStrike(fills, 1004, "CE", 1500)).toEqual({ strike: 1040, fill: 6, steps: 2 }); // 1020 = ₹13,500
-    expect(pickStrike(fills, 1004, "CE", 5000)).toEqual({ strike: 1080, fill: 2, steps: 4 }); // skips 1060 (no price)
+    expect(pickStrike(fills, 1004, "CE", 5000)).toBeNull(); // only 1080 (4 OTM) is cheap enough: beyond 3 OTM, no trade
+    expect(pickStrike(fills, 1004, "CE", 5000, { ...OI_TRAP_RULES, maxOtmSteps: 4 })).toEqual({ strike: 1080, fill: 2, steps: 4 }); // skips 1060 (no price)
     expect(pickStrike(fills, 1004, "PE", 500)).toEqual({ strike: 980, fill: 20, steps: 1 }); // exactly ₹10,000
     expect(pickStrike(fills, 1004, "PE", 600)).toBeNull(); // 980 = ₹12,000, 960 = ₹18,000, nothing below
     expect(pickStrike(fills, 1004, "CE", 6000)).toBeNull(); // 1080 = ₹12,000

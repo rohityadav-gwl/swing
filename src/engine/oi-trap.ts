@@ -14,7 +14,8 @@ import { optionCharges, type OptionSide } from "./options-momentum";
  *      bull: yesterday's close <= Call level < price, and that strike's Call OI <= 80% of yesterday's → buy CE
  *      bear: yesterday's close >= Put level > price, and that strike's Put OI <= 80% of yesterday's  → buy PE
  *    The option: at least 1 strike OTM (above the ATM one for a CE, below for a PE), and further out until 1 lot
- *    (ask × lot) costs at most ₹11,000 (user's rules, 18 Dec 2026; until then 1 OTM from 17 Dec, ATM before). 1 lot.
+ *    (ask × lot) costs at most ₹11,000, but never beyond 3 strikes OTM: no trade then (user's rules, 18 Dec 2026;
+ *    until then 1 OTM from 17 Dec, ATM before). 1 lot.
  *    One open trade per stock and side. After an exit, a new entry needs a fresh signal on a later day.
  *  - Exits (no target): premium at or below 50% of the entry → out; once the premium has reached +50%, a fall of
  *    25% from its highest → out (trailing); at 3:25 PM of the 3rd trading day after the entry → out, profit or
@@ -47,6 +48,8 @@ export const OI_TRAP_RULES = {
   otmSteps: 1,
   /** …and further out until 1 lot (ask × lot size) costs at most this, ₹ */
   maxLotCost: 11000,
+  /** …but no further than this many strikes OTM (no trade when even that lot costs more) */
+  maxOtmSteps: 3,
   stopMult: 0.5,
   /** Trailing exit: armed once the premium reaches entry × trailFrom; out when it falls to peak × trailKeep */
   trailFrom: 1.5,
@@ -141,7 +144,7 @@ export function entryStrike(strikes: number[], price: number, side: OptionSide, 
 
 /**
  * The strike to buy: from `rules.otmSteps` strikes out of the money outwards, the first whose lot (fill × lot)
- * costs at most `rules.maxLotCost`. `fills` maps each listed strike to its paper buy price (null: no price).
+ * costs at most `rules.maxLotCost`, up to `rules.maxOtmSteps` strikes out (else null: no trade). `fills` maps each listed strike to its paper buy price (null: no price).
  */
 export function pickStrike(
   fills: Map<number, number | null>, price: number, side: OptionSide, lot: number, rules: OiTrapRules = OI_TRAP_RULES,
@@ -150,12 +153,13 @@ export function pickStrike(
   const atm = atmStrike(sorted, price);
   if (atm == null || lot <= 0) return null;
   const i = sorted.indexOf(atm), dir = side === "CE" ? 1 : -1;
-  for (let steps = rules.otmSteps; ; steps++) {
+  for (let steps = rules.otmSteps; steps <= rules.maxOtmSteps; steps++) {
     const strike = sorted[i + dir * steps];
     if (strike == null) return null;
     const fill = fills.get(strike);
     if (fill != null && fill * lot <= rules.maxLotCost) return { strike, fill, steps };
   }
+  return null;
 }
 
 export interface Quote {
